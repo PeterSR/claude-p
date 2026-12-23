@@ -108,11 +108,12 @@ func inputRowBelow(lines []string, i int) bool {
 	return false
 }
 
-// namesHomeFolder reports whether the trust question on screen is also about the
-// home folder.
+// namesHomeFolder reports whether the trust question on screen asks for the home
+// folder on top of a repository. The plain question says "This is your home
+// folder" when claude runs there, and is answered as anywhere else.
 func namesHomeFolder(screen string) bool {
 	bare := strings.ToLower(strings.Join(strings.Fields(screen), ""))
-	return strings.Contains(bare, "yourhomefolder") || strings.Contains(bare, "myhomefolder")
+	return strings.Contains(bare, "andyourhomefolder") || strings.Contains(bare, "andmyhomefolder")
 }
 
 // trustAnswer reads one trust-menu option ("Yes, I trust this folder",

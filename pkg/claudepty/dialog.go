@@ -24,7 +24,7 @@ var loginDialogTexts = []string{"thissessionbelongstoanotheraccount", "copythiss
 // loginDialogOptions are the answers of the two screens, without white space and
 // in lower case. An option that is wrapped or goes on is known by its start;
 // "Continue" only as a whole line.
-var loginDialogOptions = []string{"exitclaudecode", "changelogin", "copyto", "goback"}
+var loginDialogOptions = []string{"exitclaudecode", "changelogin", "copyto", "goback", "continue,and"}
 
 // HasLoginDialog reports whether the screen is claude asking which account a
 // session of another account is to go on with: one of the headings, below it one

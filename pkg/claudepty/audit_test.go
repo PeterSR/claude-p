@@ -173,3 +173,23 @@ func TestOnlyTheCreatorOfASessionMayEndIt(t *testing.T) {
 		}
 	}
 }
+
+// claude started in the home folder asks the plain question, with a remark.
+func TestPlainTrustQuestionInTheHomeFolderIsAnswered(t *testing.T) {
+	menu := func(no, yes string) *Screen {
+		return screenOf("Trust this folder?", "/home/claude", "This is your home folder, so Yes lasts for this session only.",
+			no+" No, exit", yes+" Yes, I trust this folder")
+	}
+	writes, err := waitAndWrites(t, menu(" ❯", "  "), menu("  ", " ❯"), screenOf("", "❯ "))
+	if err != nil || len(writes) != 2 {
+		t.Errorf("err = %v, writes = %q; want Down and Enter", err, writes)
+	}
+}
+
+func TestEveryOptionOfTheLoginDialogCounts(t *testing.T) {
+	for _, option := range []string{"Exit Claude Code", "Change login", "Copy to a@b.c and continue", "Continue", "Continue, and don't ask again for a@b.c", "Go Back"} {
+		if !HasLoginDialog("This session belongs to another account\n❯ " + option + "\nenter to confirm · esc to exit") {
+			t.Errorf("not recognised with %q highlighted", option)
+		}
+	}
+}
