@@ -7,12 +7,23 @@ import (
 	"time"
 )
 
+// realTempDir is t.TempDir by its resolved name: Windows can give a short name,
+// macOS a path through a link, and the paths under test are resolved.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // TestJSONLPath_findsRecentMatch writes two synthetic JSONL files under
 // the user's projects dir layout (in a temp HOME) and verifies the
 // lookup picks the most-recently-modified one.
 func TestJSONLPath_findsRecentMatch(t *testing.T) {
 	// Redirect HOME to a temp dir so we don't pollute the real one.
-	tmp := t.TempDir()
+	tmp := realTempDir(t)
 	t.Setenv("HOME", tmp)
 	t.Setenv("USERPROFILE", tmp) // Windows fallback for os.UserHomeDir
 
@@ -55,7 +66,7 @@ func TestJSONLPath_emptySessionID(t *testing.T) {
 }
 
 func TestJSONLPath_noMatch(t *testing.T) {
-	tmp := t.TempDir()
+	tmp := realTempDir(t)
 	t.Setenv("HOME", tmp)
 	t.Setenv("USERPROFILE", tmp)
 	if got := JSONLPath("definitely-not-here"); got != "" {
@@ -64,7 +75,7 @@ func TestJSONLPath_noMatch(t *testing.T) {
 }
 
 func TestWaitForJSONL_succeedsWhenFileAppears(t *testing.T) {
-	tmp := t.TempDir()
+	tmp := realTempDir(t)
 	t.Setenv("HOME", tmp)
 	t.Setenv("USERPROFILE", tmp)
 
@@ -88,7 +99,7 @@ func TestWaitForJSONL_succeedsWhenFileAppears(t *testing.T) {
 }
 
 func TestWaitForJSONL_timesOut(t *testing.T) {
-	tmp := t.TempDir()
+	tmp := realTempDir(t)
 	t.Setenv("HOME", tmp)
 	t.Setenv("USERPROFILE", tmp)
 	got := WaitForJSONL("never-appears", 250*time.Millisecond)
