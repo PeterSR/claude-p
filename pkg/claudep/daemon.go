@@ -39,10 +39,7 @@ func LaunchDaemon(ctx context.Context, c *client.Client, opts Options) (sessionI
 	// daemon session is holding it, boot with --resume so the conversation is
 	// reloaded. If a live session exists, EnsureDaemonSession reuses it and these
 	// launch args are ignored.
-	if claudepty.JSONLPath(sessionID) != "" {
-		launch.Resume = sessionID
-		launch.SessionID = ""
-	}
+	launch.ResumeIfExists = opts.SessionID != ""
 
 	reused, err = claudepty.EnsureDaemonSession(c, launch, sessionID)
 	if err != nil {
@@ -80,7 +77,6 @@ func DaemonSession(c *client.Client, sessionID, cwd, socket string) *Session {
 		cwd:       cwd,
 		daemon:    true,
 		socket:    socket,
-		jsonlPath: claudepty.JSONLPath(sessionID),
 	}
 }
 

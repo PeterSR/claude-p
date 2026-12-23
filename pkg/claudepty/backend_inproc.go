@@ -12,6 +12,7 @@ import (
 // one-shot path.
 type inprocSession struct {
 	core *ptysession.Session
+	tx   *Transcripts
 }
 
 // StartInproc spawns claude in an in-process pty sized VTCols x VTRows with the
@@ -21,23 +22,25 @@ func StartInproc(l ClaudeLaunch) (PTYSession, error) {
 	if bin == "" {
 		bin = "claude"
 	}
-	env := l.Env
-	if env == nil {
-		env = SubscriptionEnv()
+	l, tx, err := prepare(l)
+	if err != nil {
+		return nil, err
 	}
 	core, err := ptysession.Start(ptysession.Config{
 		Command: bin,
 		Args:    BuildClaudeArgs(l),
 		Cwd:     l.Cwd,
-		Env:     env,
+		Env:     l.Env,
 		Cols:    VTCols,
 		Rows:    VTRows,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &inprocSession{core: core}, nil
+	return &inprocSession{core: core, tx: tx}, nil
 }
+
+func (b *inprocSession) transcripts() *Transcripts { return b.tx }
 
 func (b *inprocSession) WriteInput(p []byte) error { return b.core.Write(p) }
 

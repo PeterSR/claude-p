@@ -154,3 +154,19 @@ func TestConfigDefaults(t *testing.T) {
 		t.Errorf("withDefaults left fields unset: %+v", s.cfg)
 	}
 }
+
+func TestLaunchUnknownAccount(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	for _, cfg := range []Config{{}, {Account: "nope"}} {
+		args := map[string]any{"backend": "inproc"}
+		if cfg.Account == "" {
+			args["account"] = "nope"
+		}
+		cfg.Binary = "/does/not/exist"
+		res := call(t, New(cfg), "launch_claude", args)
+		if !res.IsError || !strings.Contains(resultText(res), `account "nope"`) {
+			t.Errorf("result = %q", resultText(res))
+		}
+	}
+}

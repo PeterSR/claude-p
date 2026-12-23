@@ -18,6 +18,7 @@ import (
 type daemonSession struct {
 	c       *client.Client
 	session string
+	tx      *Transcripts
 
 	exited atomic.Bool
 	code   atomic.Int32
@@ -38,10 +39,6 @@ func OpenDaemon(c *client.Client, l ClaudeLaunch, sessionID string) (sess PTYSes
 	if bin == "" {
 		bin = "claude"
 	}
-	env := l.Env
-	if env == nil {
-		env = SubscriptionEnv()
-	}
 	// Continue an already-alive session with this id, else create one. We don't
 	// use the client's EnsureSession helper because it discards the id the
 	// daemon assigns: we must verify the daemon actually honored our requested
@@ -51,14 +48,26 @@ func OpenDaemon(c *client.Client, l ClaudeLaunch, sessionID string) (sess PTYSes
 		_ = c.Close()
 		return nil, false, err
 	}
+	var tx *Transcripts
 	for _, info := range infos {
 		if info.ID == sessionID && info.Alive {
 			reused = true
+			if l.Account != "" {
+				if err := runsOn(sessionID, l.Account, info.Cwd); err != nil {
+					_ = c.Close()
+					return nil, false, err
+				}
+			}
+			tx = runningTranscripts(sessionID, info.Cwd)
 			break
 		}
 	}
 	if !reused {
-		got, nerr := c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(env), VTCols, VTRows,
+		if l, tx, err = prepare(l); err != nil {
+			_ = c.Close()
+			return nil, false, err
+		}
+		got, nerr := c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(l.Env), VTCols, VTRows,
 			client.WithSessionID(sessionID), client.WithGetOrCreate())
 		if nerr != nil {
 			_ = c.Close()
@@ -83,10 +92,12 @@ func OpenDaemon(c *client.Client, l ClaudeLaunch, sessionID string) (sess PTYSes
 		_ = c.Close()
 		return nil, false, err
 	}
-	d := &daemonSession{c: c, session: sessionID, exitCh: make(chan int, 1)}
+	d := &daemonSession{c: c, session: sessionID, tx: tx, exitCh: make(chan int, 1)}
 	go d.drain()
 	return d, reused, nil
 }
+
+func (d *daemonSession) transcripts() *Transcripts { return d.tx }
 
 func (d *daemonSession) drain() {
 	for m := range d.c.Events() {

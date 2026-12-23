@@ -36,7 +36,7 @@ type ClaudeLaunch struct {
 	PermissionMode string
 
 	// SessionID, if non-empty, is forwarded to --session-id. Correlates the run
-	// with the JSONL claude persists at ~/.claude/projects/**/<id>.jsonl.
+	// with the JSONL claude persists at <config dir>/projects/**/<id>.jsonl.
 	SessionID string
 
 	// Resume, if non-empty, is forwarded to --resume <id> to reload a prior
@@ -55,6 +55,20 @@ type ClaudeLaunch struct {
 	// Env, if non-nil, fully replaces the child env. Leave nil to use
 	// SubscriptionEnv() (which strips ANTHROPIC_* provider keys).
 	Env []string
+
+	// Account, if non-empty, is the account to run on: any reference that
+	// claude-code-multi-account accepts (a name, a login, default). Its
+	// environment is applied last, over Env. An account that is unknown or
+	// cannot be used is an error, and nothing is started.
+	Account string
+
+	// ResumeIfExists goes on with SessionID (--resume) when the account
+	// already has a transcript of it, and else starts it as a new session.
+	ResumeIfExists bool
+
+	// AllowOrgChange lets a session go on where its conversation may reach
+	// another organization than before. Set it only when the user has agreed.
+	AllowOrgChange bool
 }
 
 // BuildClaudeArgs assembles the argv for the launch. Exported so callers can

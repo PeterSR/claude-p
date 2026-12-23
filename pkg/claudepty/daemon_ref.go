@@ -3,6 +3,7 @@ package claudepty
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	client "github.com/PeterSR/pupptyeer/clients/go"
@@ -22,6 +23,9 @@ import (
 type DaemonRef struct {
 	c       *client.Client
 	session string
+
+	once sync.Once
+	tx   *Transcripts
 }
 
 // NewDaemonRef wraps a shared, already-connected client and a session id as a
@@ -29,6 +33,14 @@ type DaemonRef struct {
 // does not close it.
 func NewDaemonRef(c *client.Client, sessionID string) *DaemonRef {
 	return &DaemonRef{c: c, session: sessionID}
+}
+
+// transcripts finds, once, the account that the session runs on.
+func (d *DaemonRef) transcripts() *Transcripts {
+	d.once.Do(func() {
+		d.tx = runningTranscripts(d.session, "")
+	})
+	return d.tx
 }
 
 func (d *DaemonRef) WriteInput(p []byte) error { return d.c.WritePane(d.session, p) }
@@ -105,24 +117,28 @@ func EnsureDaemonSession(c *client.Client, l ClaudeLaunch, sessionID string) (re
 	if bin == "" {
 		bin = "claude"
 	}
-	env := l.Env
-	if env == nil {
-		env = SubscriptionEnv()
-	}
 	infos, err := c.ListSessions()
 	if err != nil {
 		return false, err
 	}
 	for _, info := range infos {
 		if info.ID == sessionID && info.Alive {
+			if l.Account != "" {
+				if err := runsOn(sessionID, l.Account, info.Cwd); err != nil {
+					return false, err
+				}
+			}
 			return true, nil
 		}
+	}
+	if l, _, err = prepare(l); err != nil {
+		return false, err
 	}
 	// Drive new_session directly (not the client's EnsureSession helper) so we
 	// can verify the daemon honored our requested id - everything downstream
 	// (capture, the JSONL transcript, continuation) is keyed on claude's
 	// --session-id, so a mismatched pty id would break the very next call.
-	got, nerr := c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(env), VTCols, VTRows,
+	got, nerr := c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(l.Env), VTCols, VTRows,
 		client.WithSessionID(sessionID), client.WithGetOrCreate())
 	if nerr != nil {
 		return false, nerr

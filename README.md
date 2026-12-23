@@ -169,6 +169,33 @@ its daemon once via your supervisor or `pupptyeer daemon install`):
 npm i -g @petersr/claude-p @petersr/pupptyeer
 ```
 
+### Accounts
+
+With several Claude Code accounts on one machine, claude-p works with them
+through [claude-code-multi-account](https://github.com/PeterSR/claude-code-multi-account-spec).
+With one account nothing has to be set up.
+
+```sh
+claude-p --account work "hello"      # a name, a login or default
+claude-p --resume <session-id> "and then?"
+```
+
+- Without `--account` the environment is passed on as it is, and the transcript
+  is looked for where that claude writes, also with `CLAUDE_CONFIG_DIR` set.
+- With `--account` claude is started on that account. An account that is unknown
+  or cannot be used is an error, and nothing is started.
+- A session stays in its account. `--resume` of a session that is only in
+  another account is an error that names it.
+- When the conversation may reach another organization by going on, whose admins
+  could then read it, claude-p stops and names the organizations.
+  `--allow-org-change` allows it. Set it only when you mean it.
+- A daemon session runs on the account it was started on. Reattaching needs no
+  `--account`, and another one is an error.
+
+In Go the same are `Options.Account` and `Options.AllowOrgChange` (also on
+`claudepty.ClaudeLaunch`). `claude-p mcp --account` sets the default of
+`launch_claude`, which takes `account` and `allow_org_change`.
+
 ### MCP servers and the first prompt
 
 The TUI connects MCP servers in the background and accepts input before their
@@ -582,7 +609,8 @@ streaming, use the Anthropic API directly.
 
 It should - the pty layer uses [creack/pty](https://github.com/creack/pty),
 which has ConPTY support on Windows. The persisted JSONL lookup uses
-`%USERPROFILE%\.claude\projects`. Windows is built in CI and shipped as
+`%USERPROFILE%\.claude\projects`, or the directory of the account that claude
+runs on (see [Accounts](#accounts)). Windows is built in CI and shipped as
 a release archive, but the project is developed primarily on Linux; if
 you hit Windows-specific issues, please file them.
 

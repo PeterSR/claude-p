@@ -78,7 +78,21 @@ func resolveSessionID(opts Options) string {
 	if opts.SessionID != "" {
 		return opts.SessionID
 	}
+	if id := resumedID(opts); id != "" {
+		return id
+	}
 	return claudepty.NewSessionID()
+}
+
+// resumedID is the session that --resume goes on with under its own id, or "".
+// Claude then writes there, and takes no --session-id beside --resume unless it
+// forks.
+func resumedID(opts Options) string {
+	if opts.ResumeSet && !opts.ForkSession && claudepty.IsSessionID(opts.Resume) &&
+		(opts.SessionID == "" || opts.SessionID == opts.Resume) {
+		return opts.Resume
+	}
+	return ""
 }
 
 // resolveCwd resolves the working directory to an absolute path up front. The
@@ -143,7 +157,14 @@ func prepareSession(ctx context.Context, opts Options, sessionID, cwd string) (c
 // buildLaunch maps the claude-p Options onto the claudepty.ClaudeLaunch knobs
 // both backends consume. Shared by the in-process and daemon launch paths.
 func buildLaunch(opts Options, sessionID, cwd string) claudepty.ClaudeLaunch {
+	resume := resumedID(opts)
+	if resume != "" {
+		opts.Resume, opts.ResumeSet = "", false
+	}
 	return claudepty.ClaudeLaunch{
+		Resume:             resume,
+		Account:            opts.Account,
+		AllowOrgChange:     opts.AllowOrgChange,
 		Binary:             opts.Binary,
 		MCPConfig:          firstNonEmpty(opts.MCPConfig),
 		StrictMCPConfig:    opts.StrictMCPConfig,
@@ -179,10 +200,11 @@ func StartIdle(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	jsonlPath := claudepty.TranscriptsOf(sess).Path(sessionID)
 	// Detach only — leave the live claude warm at the prompt for continuation.
 	_ = sess.Close()
 
-	return &Result{SessionID: sessionID, JSONLPath: claudepty.JSONLPath(sessionID)}, nil
+	return &Result{SessionID: sessionID, JSONLPath: jsonlPath}, nil
 }
 
 // Query runs one user prompt against an interactive claude session and
@@ -214,7 +236,8 @@ func Query(ctx context.Context, opts Options) (*Result, error) {
 	// Record where the transcript currently ends BEFORE sending the prompt, so
 	// the tail only sees the new turn (a continued conversation already has all
 	// prior turns on disk).
-	startOffset := claudepty.JSONLOffset(sessionID)
+	transcripts := claudepty.TranscriptsOf(sess)
+	startOffset := transcripts.Offset(sessionID)
 
 	if err := claudepty.SendPrompt(sess, opts.Prompt); err != nil {
 		return nil, fmt.Errorf("claudep: send prompt: %w", err)
@@ -223,7 +246,7 @@ func Query(ctx context.Context, opts Options) (*Result, error) {
 	em := newEmitter(opts.Stdout, opts.OutputFormat, sessionID, cwd)
 	em.init()
 
-	jsonlPath := claudepty.WaitForJSONL(sessionID, 10*time.Second)
+	jsonlPath := transcripts.Wait(sessionID, 10*time.Second)
 	if jsonlPath == "" {
 		return nil, fmt.Errorf("claudep: persisted JSONL never appeared for session %s — is claude actually running?", sessionID)
 	}

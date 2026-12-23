@@ -30,7 +30,7 @@ type Session struct {
 	reused    bool
 
 	// jsonlPath is cached once claude's transcript file exists so each turn
-	// doesn't re-walk ~/.claude/projects looking for it.
+	// doesn't re-walk the projects directory looking for it.
 	jsonlPath string
 }
 
@@ -59,7 +59,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		daemon:    opts.PupptyeerDaemon,
 		socket:    opts.PupptyeerSocket,
 		reused:    reused,
-		jsonlPath: claudepty.JSONLPath(sessionID),
+		jsonlPath: claudepty.TranscriptsOf(sess).Path(sessionID),
 	}, nil
 }
 
@@ -99,7 +99,8 @@ func (s *Session) Prompt(ctx context.Context, prompt string) (string, error) {
 	// Record where the transcript currently ends BEFORE sending, so the tail
 	// only sees this turn (a continued conversation already has prior turns on
 	// disk just before this offset).
-	startOffset := claudepty.JSONLOffset(s.sessionID)
+	transcripts := claudepty.TranscriptsOf(s.sess)
+	startOffset := transcripts.Offset(s.sessionID)
 
 	if err := claudepty.SendPrompt(s.sess, prompt); err != nil {
 		return "", fmt.Errorf("claudep: send prompt: %w", err)
@@ -107,7 +108,7 @@ func (s *Session) Prompt(ctx context.Context, prompt string) (string, error) {
 
 	jsonlPath := s.jsonlPath
 	if jsonlPath == "" {
-		jsonlPath = claudepty.WaitForJSONL(s.sessionID, 10*time.Second)
+		jsonlPath = transcripts.Wait(s.sessionID, 10*time.Second)
 		if jsonlPath == "" {
 			return "", fmt.Errorf("claudep: persisted JSONL never appeared for session %s - is claude actually running?", s.sessionID)
 		}
@@ -231,7 +232,8 @@ func (s *Session) StartTurn(prompt string) (sinceOffset int64, transcriptPath st
 	if exited, _ := s.sess.Exited(); exited {
 		return 0, "", claudepty.ErrProcessExited
 	}
-	sinceOffset = claudepty.JSONLOffset(s.sessionID)
+	transcripts := claudepty.TranscriptsOf(s.sess)
+	sinceOffset = transcripts.Offset(s.sessionID)
 	if err := claudepty.SendPrompt(s.sess, prompt); err != nil {
 		return 0, "", fmt.Errorf("claudep: send prompt: %w", err)
 	}
@@ -240,7 +242,7 @@ func (s *Session) StartTurn(prompt string) (sinceOffset int64, transcriptPath st
 		// First turn of a brand-new session: the transcript may take a moment to
 		// appear. A continued session already has a cached path, so this waits
 		// only on the very first turn.
-		path = claudepty.WaitForJSONL(s.sessionID, 5*time.Second)
+		path = transcripts.Wait(s.sessionID, 5*time.Second)
 		if path != "" {
 			s.jsonlPath = path
 		}
@@ -257,15 +259,34 @@ func (s *Session) StartTurn(prompt string) (sinceOffset int64, transcriptPath st
 // either backend - it is the primitive behind the `claude-p await-turn` helper
 // that a monitor can arm to be notified the moment a turn completes.
 func AwaitTurn(ctx context.Context, sessionID string, sinceOffset int64) (text string, done bool, err error) {
+	return awaitTurnIn(ctx, claudepty.AnyTranscripts(), sessionID, sinceOffset)
+}
+
+// AwaitTurnIn is AwaitTurn for a transcript below one of the given projects
+// directories, as Session.ProjectsDirs names them.
+func AwaitTurnIn(ctx context.Context, projectsDirs []string, sessionID string, sinceOffset int64) (text string, done bool, err error) {
+	return awaitTurnIn(ctx, claudepty.TranscriptsIn(projectsDirs...), sessionID, sinceOffset)
+}
+
+// AwaitTurn is the package's AwaitTurn in the account of this session.
+func (s *Session) AwaitTurn(ctx context.Context, sinceOffset int64) (text string, done bool, err error) {
+	return awaitTurnIn(ctx, claudepty.TranscriptsOf(s.sess), s.sessionID, sinceOffset)
+}
+
+// ProjectsDirs returns the projects directories of the account this session
+// runs on, where its transcript is written.
+func (s *Session) ProjectsDirs() []string { return claudepty.TranscriptsOf(s.sess).Dirs() }
+
+func awaitTurnIn(ctx context.Context, transcripts *claudepty.Transcripts, sessionID string, sinceOffset int64) (text string, done bool, err error) {
 	// The transcript path only resolves once the file exists, so poll for it
 	// (bounded by ctx) rather than treating a not-yet-written file as an error.
-	path := claudepty.JSONLPath(sessionID)
+	path := transcripts.Path(sessionID)
 	for path == "" {
 		select {
 		case <-ctx.Done():
 			return "", false, nil
 		case <-time.After(100 * time.Millisecond):
-			path = claudepty.JSONLPath(sessionID)
+			path = transcripts.Path(sessionID)
 		}
 	}
 	return awaitTurnAt(ctx, path, sinceOffset)

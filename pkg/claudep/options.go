@@ -60,6 +60,16 @@ type Options struct {
 	// Cwd, if non-empty, becomes the spawned claude's working dir.
 	Cwd string
 
+	// Account, if non-empty, is the Claude Code account to run on: any
+	// reference that claude-code-multi-account accepts (a name, a login,
+	// default). An unknown or unusable account is an error and nothing is
+	// started. Empty keeps the environment as it is.
+	Account string
+
+	// AllowOrgChange lets a session go on where its conversation may reach
+	// another organization than before. Set it only when the user has agreed.
+	AllowOrgChange bool
+
 	// Timeout caps the entire run. Default 5 minutes.
 	Timeout time.Duration
 

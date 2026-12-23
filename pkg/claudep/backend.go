@@ -41,9 +41,6 @@ func newBackend(opts Options, sessionID string, launch claudepty.ClaudeLaunch) (
 	// daemon session is holding it, boot a fresh claude with --resume so the
 	// conversation is reloaded. If a live session exists, OpenDaemon reuses
 	// it and these launch args are ignored.
-	if claudepty.JSONLPath(sessionID) != "" {
-		launch.Resume = sessionID
-		launch.SessionID = ""
-	}
+	launch.ResumeIfExists = opts.SessionID != ""
 	return claudepty.OpenDaemon(c, launch, sessionID)
 }

@@ -51,6 +51,10 @@ type Config struct {
 	// Binary is the resolved path to `claude` (empty = "claude" on PATH).
 	Binary string
 
+	// Account is the Claude Code account of sessions that don't ask for one.
+	// Empty keeps the environment as it is.
+	Account string
+
 	// DefaultDaemon selects the backend for sessions that don't ask for one:
 	// true = pupptyeer daemon (persistent, stateless, needs a running daemon),
 	// false = in-process pty (no external dependency; lives for this server's
@@ -197,6 +201,8 @@ func (s *Server) launchTool() toolReg {
 		mcpgo.WithString("model", mcpgo.Description("Model for the session, e.g. opus / sonnet. Default: claude picks.")),
 		mcpgo.WithString("permission_mode", mcpgo.Description("default | acceptEdits | bypassPermissions | plan. Controls how the inner claude handles tool-permission prompts.")),
 		mcpgo.WithString("cwd", mcpgo.Description("Working directory for the session. Default: this server's working directory.")),
+		mcpgo.WithString("account", mcpgo.Description("Claude Code account to run on: a name, a login or default. Default: the server's. An unknown account is an error.")),
+		mcpgo.WithBoolean("allow_org_change", mcpgo.Description("Go on with a session although its conversation may reach another organization, whose admins can read it. Set it only when the user has agreed. Default: false.")),
 		mcpgo.WithString("backend", mcpgo.Description("daemon (persistent, stateless; needs a running pupptyeer daemon) or inproc (no external dependency; lives for this server's lifetime). Default: server's configured backend.")),
 		mcpgo.WithArray("allowed_tools", mcpgo.Description("Tool names to pre-approve for the inner claude (claude --allowedTools), e.g. [\"Bash\",\"Edit\"].")),
 		mcpgo.WithArray("add_dirs", mcpgo.Description("Extra directories to grant the inner claude access to (claude --add-dir).")),
@@ -215,6 +221,8 @@ func (s *Server) launchTool() toolReg {
 			SystemPrompt:       req.GetString("system_prompt", ""),
 			AppendSystemPrompt: req.GetString("append_system_prompt", ""),
 			PupptyeerSocket:    s.cfg.PupptyeerSocket,
+			Account:            req.GetString("account", s.cfg.Account),
+			AllowOrgChange:     req.GetBool("allow_org_change", false),
 		}
 
 		daemon, err := s.wantDaemon(req.GetString("backend", ""))
@@ -328,6 +336,9 @@ func (s *Server) promptAsyncTool() toolReg {
 		// launch_claude lets a caller pin an arbitrary id. Arm it as a
 		// background/monitor command, then call read_response for the answer.
 		monitorCmd := fmt.Sprintf("claude-p await-turn --session-id %s --since %d --timeout 600", shellQuote(id), sinceOffset)
+		for _, dir := range sess.ProjectsDirs() {
+			monitorCmd += " --projects-dir " + shellQuote(dir)
+		}
 
 		return structured(map[string]any{
 			"session_id":      id,
@@ -377,7 +388,15 @@ func (s *Server) readResponseTool() toolReg {
 			cancel()
 		}
 		defer cancel()
-		text, done, err := claudep.AwaitTurn(waitCtx, id, int64(sinceOffset))
+		var (
+			text string
+			done bool
+		)
+		if sess, _, rerr := s.resolve(id); rerr == nil {
+			text, done, err = sess.AwaitTurn(waitCtx, int64(sinceOffset))
+		} else {
+			text, done, err = claudep.AwaitTurn(waitCtx, id, int64(sinceOffset))
+		}
 		if err != nil {
 			return mcpgo.NewToolResultErrorf("read_response: %v", err), nil
 		}
@@ -402,7 +421,12 @@ func (s *Server) readTranscriptTool() toolReg {
 		}
 		lastN := req.GetInt("last_n", 10)
 		includeTools := req.GetBool("include_tools", false)
-		entries, err := claudep.ReadTranscript(id, lastN, includeTools)
+		var entries []claudep.TranscriptEntry
+		if sess, _, rerr := s.resolve(id); rerr == nil {
+			entries, err = sess.ReadTranscript(lastN, includeTools)
+		} else {
+			entries, err = claudep.ReadTranscript(id, lastN, includeTools)
+		}
 		if err != nil {
 			return mcpgo.NewToolResultErrorf("read_transcript: %v", err), nil
 		}

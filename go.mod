@@ -10,6 +10,7 @@ require (
 )
 
 require (
+	github.com/PeterSR/claude-code-multi-account-spec/go v0.6.0
 	github.com/mark3labs/mcp-go v0.54.0
 	github.com/spf13/cobra v1.10.2
 )

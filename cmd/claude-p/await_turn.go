@@ -14,6 +14,7 @@ var (
 	awaitSessionID string
 	awaitSince     int64
 	awaitTimeout   int
+	awaitProjects  []string
 )
 
 // awaitTurnCmd is a machine-facing helper: it blocks until an inner claude turn
@@ -46,7 +47,15 @@ blocking a tool call. Confirm the result afterwards with the read_response tool.
 			ctx, cancel = context.WithTimeout(ctx, time.Duration(awaitTimeout)*time.Second)
 			defer cancel()
 		}
-		_, done, err := claudep.AwaitTurn(ctx, awaitSessionID, awaitSince)
+		var (
+			done bool
+			err  error
+		)
+		if len(awaitProjects) > 0 {
+			_, done, err = claudep.AwaitTurnIn(ctx, awaitProjects, awaitSessionID, awaitSince)
+		} else {
+			_, done, err = claudep.AwaitTurn(ctx, awaitSessionID, awaitSince)
+		}
 		if err != nil {
 			return err
 		}
@@ -62,5 +71,6 @@ func init() {
 	f.StringVar(&awaitSessionID, "session-id", "", "session id whose turn to await")
 	f.Int64Var(&awaitSince, "since", 0, "transcript byte offset captured before the turn (from prompt_async)")
 	f.IntVar(&awaitTimeout, "timeout", 600, "max seconds to wait before giving up (0 = no timeout)")
+	f.StringArrayVar(&awaitProjects, "projects-dir", nil, "projects directory the transcript is in (from prompt_async; default: look in every account)")
 	rootCmd.AddCommand(awaitTurnCmd)
 }

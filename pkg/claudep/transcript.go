@@ -25,7 +25,16 @@ type TranscriptEntry struct {
 // neither visible text nor (when requested) tool activity - bare thinking blocks
 // or tool_result echoes - are skipped.
 func ReadTranscript(sessionID string, lastN int, includeTools bool) ([]TranscriptEntry, error) {
-	path := claudepty.JSONLPath(sessionID)
+	return readTranscriptIn(claudepty.AnyTranscripts(), sessionID, lastN, includeTools)
+}
+
+// ReadTranscript is the package's ReadTranscript in the account of this session.
+func (s *Session) ReadTranscript(lastN int, includeTools bool) ([]TranscriptEntry, error) {
+	return readTranscriptIn(claudepty.TranscriptsOf(s.sess), s.sessionID, lastN, includeTools)
+}
+
+func readTranscriptIn(transcripts *claudepty.Transcripts, sessionID string, lastN int, includeTools bool) ([]TranscriptEntry, error) {
+	path := transcripts.Path(sessionID)
 	if path == "" {
 		return nil, fmt.Errorf("claudep: no transcript on disk for session %s", sessionID)
 	}

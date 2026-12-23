@@ -151,6 +151,9 @@ func init() {
 	f.StringVar(&runOutputFormat, "output-format", "text", "output format: text|json|stream-json")
 	f.IntVar(&runTimeoutSec, "timeout", 300, "overall timeout in seconds")
 
+	f.StringVar(&runOpts.Account, "account", "", "Claude Code account to run on (a name, a login or default; default: the account of the environment)")
+	f.BoolVar(&runOpts.AllowOrgChange, "allow-org-change", false, "go on with a session although its conversation may reach another organization")
+
 	// pupptyeer daemon backend (persistent, multi-turn). Default is an
 	// in-process pty (one-shot, no external binary).
 	f.BoolVar(&runOpts.PupptyeerDaemon, "pupptyeer-daemon", false, "drive claude through a running pupptyeer daemon (persistent; same --session-id continues the conversation) instead of an in-process pty")

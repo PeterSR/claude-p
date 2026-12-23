@@ -1,3 +1,5 @@
+github.com/PeterSR/claude-code-multi-account-spec/go v0.6.0 h1:Vo02fXpelmzBb8syyLstinIJUthrimGou9+O9RlyBJ8=
+github.com/PeterSR/claude-code-multi-account-spec/go v0.6.0/go.mod h1:X0Nn5x398F2Ze9xGdEu2uoPP0FZeSTGCDNYOPTtAI4w=
 github.com/PeterSR/pupptyeer v0.9.0 h1:NYYkFOewR+lgWb0qIml5wLCUgzV7YMWRNR0Pcob4bps=
 github.com/PeterSR/pupptyeer v0.9.0/go.mod h1:iz3HzjjYCN/mR2zRyqpKRd7CE8AalfbOrbHrPvZq6oM=
 github.com/PeterSR/pupptyeer/clients/go v0.9.0 h1:zYJyg2q/J7XICNOFksKKsE+FiEqKeCoExCyTfvINqms=
