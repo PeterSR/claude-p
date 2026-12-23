@@ -131,6 +131,8 @@ func prepareSession(ctx context.Context, opts Options, sessionID, cwd string) (c
 		if err := claudepty.WaitForReady(ctx, sess, 45*time.Second); err != nil {
 			var dialog *claudepty.LoginDialogError
 			if errors.As(err, &dialog) {
+				// started here: not left alive in the daemon
+				_ = sess.Kill()
 				_ = sess.Close()
 				return nil, false, fmt.Errorf("claudep: session %s: %w", sessionID, err)
 			}
@@ -231,7 +233,7 @@ func Query(ctx context.Context, opts Options) (*Result, error) {
 	runCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
 
-	sess, _, err := prepareSession(runCtx, opts, sessionID, cwd)
+	sess, reused, err := prepareSession(runCtx, opts, sessionID, cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -246,6 +248,11 @@ func Query(ctx context.Context, opts Options) (*Result, error) {
 	ends := transcripts.Ends(sessionID)
 
 	if err := claudepty.SendPrompt(sess, opts.Prompt); err != nil {
+		// A session that was alive before is left alive, at its dialog.
+		var dialog *claudepty.LoginDialogError
+		if !reused && errors.As(err, &dialog) {
+			_ = sess.Kill()
+		}
 		return nil, fmt.Errorf("claudep: send prompt: %w", err)
 	}
 

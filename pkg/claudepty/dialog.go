@@ -23,8 +23,9 @@ var loginDialogTexts = []string{"thissessionbelongstoanotheraccount", "copythiss
 
 // HasLoginDialog reports whether the screen is claude asking whether to continue
 // a session of another account. The dialog is drawn below the conversation and
-// in place of the input box. A conversation can quote it, so a screen with an
-// input row below the last such text is not the dialog.
+// in place of the input box, and ends in "enter to confirm". A conversation or a
+// permission prompt can quote a heading, so both are asked for: that footer
+// below the last heading, and no input row below it.
 func HasLoginDialog(screen string) bool {
 	lines := strings.Split(screen, "\n")
 	// the screen without white space, however it is wrapped, and the line that
@@ -48,7 +49,7 @@ func HasLoginDialog(screen string) bool {
 			end = max(end, at+len(t))
 		}
 	}
-	if end < 0 {
+	if end < 0 || !strings.Contains(text[end:], "entertoconfirm") {
 		return false
 	}
 	for i := lineOf[end-1] + 1; i < len(lines); i++ {
@@ -94,12 +95,5 @@ func checkLoginDialog(s PTYSession) error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return leaveLoginDialog(s)
-}
-
-// leaveLoginDialog ends claude, also one that a daemon would keep, so that
-// nothing is typed into the dialog later.
-func leaveLoginDialog(s PTYSession) error {
-	_ = s.Kill()
 	return &LoginDialogError{}
 }

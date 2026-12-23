@@ -15,8 +15,10 @@ func TestHasLoginDialog(t *testing.T) {
 	second := []string{"● hello", "", rule, "  Copy this session to x@example.com?", "",
 		"  Continuing this conversation in a new account shares its history,", "  including the files that Claude read, with that account.", "",
 		"    Continue", "  ❯ Go Back", "", "  enter to confirm · esc to cancel"}
-	narrow := []string{"● hello", "  This session belongs to", "  another account", "  ❯ Exit Claude Code", "    Change login"}
-	split := []string{"  This session belongs to ano", "ther account", "  ❯ Exit Claude Code"}
+	narrow := []string{"● hello", "  This session belongs to", "  another account", "  ❯ Exit Claude Code", "    Change login", "  enter to", "  confirm · esc to exit"}
+	split := []string{"  This session belongs to ano", "ther account", "  ❯ Exit Claude Code", "  enter to confirm · esc to exit"}
+	permission := []string{"● hello", rule, "  Bash command", "  echo 'This session belongs to another account'", "",
+		"  Do you want to proceed?", "  ❯ 1. Yes", "    2. No", "", "  Esc to cancel · Tab to amend"}
 	quoted := []string{"❯ what does This session belongs to another account mean?", "● It says: Copy this session to x?"}
 	box := func(input string) []string {
 		return []string{rule, input, rule, "  ⏵⏵ auto mode on (shift+tab to cycle)"}
@@ -26,6 +28,8 @@ func TestHasLoginDialog(t *testing.T) {
 		want  bool
 	}{
 		"first screen":                {first, true},
+		"permission prompt":           {permission, false},
+		"footer above the heading":    {[]string{"  enter to confirm", "  Copy this session to x?", "  ❯ Go Back"}, false},
 		"second screen":               {second, true},
 		"narrow":                      {narrow, true},
 		"wrapped in a word":           {split, true},
@@ -35,7 +39,7 @@ func TestHasLoginDialog(t *testing.T) {
 		"quoted, bare row":            {append(quoted, "❯ "), false},
 		"dialog below a quoted box":   {append(box("❯ "), first...), true},
 		"no such text":                {box("❯ "), false},
-		"a user message is not a box": {append(quoted, "❯ and then?"), true},
+		"a user message is not a box": {append(quoted, "❯ and then?", "  enter to confirm"), true},
 	} {
 		if got := HasLoginDialog(strings.Join(c.lines, "\n")); got != c.want {
 			t.Errorf("%s: got %v", name, got)

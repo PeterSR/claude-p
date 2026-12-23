@@ -189,7 +189,8 @@ claude-p --resume <session-id> "and then?"
 - When the conversation may reach another organization by going on, whose admins
   could then read it, claude-p stops before anything starts and names the
   organizations. Claude Code itself can ask on screen whether to continue a
-  session of another account; claude-p types nothing there and stops too. In both
+  session of another account; claude-p types nothing there and stops too. It ends a claude that it has just
+  started for this, and leaves a session that was alive before as it is. In both
   cases: resume it once by hand with Claude Code, choose to copy it, and use the
   id of the copy from then on.
 - Only a session id is checked before the start. `--continue`, `--from-pr` and

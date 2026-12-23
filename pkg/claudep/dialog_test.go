@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/PeterSR/claude-p/pkg/claudepty"
+	client "github.com/PeterSR/pupptyeer/clients/go"
 )
 
 // script is a fake claude that runs body with the terminal raw, and keeps what is
@@ -61,7 +62,7 @@ func isDialog(err error) bool {
 func TestLoginDialogIsNotAnswered(t *testing.T) {
 	for name, body := range map[string]string{
 		"at start": dialog,
-		"narrow":   say("  This session belongs to", "  another acc", "ount", "  ❯ Exit Claude Code"),
+		"narrow":   say("  This session belongs to", "  another acc", "ount", "  ❯ Exit Claude Code", "  enter to con", "firm · esc to exit"),
 		// taken for ready first, the dialog after that
 		"after ready": inputBox + "sleep 2\n" + "printf '\\033[2J\\033[H'\n" + dialog,
 	} {
@@ -121,6 +122,90 @@ func TestLoginDialogInTheDaemonIsNotLeftAlive(t *testing.T) {
 				t.Errorf("still alive: %+v", s)
 			}
 		}
+	}
+}
+
+// liveSession starts a daemon session that shows an input box, and body a
+// second later. It returns once body is on screen.
+func liveSession(t *testing.T, body string) (home string, opts Options, c *client.Client) {
+	t.Helper()
+	home, opts = resumable(t)
+	opts.Binary = script(t, home, inputBox+"sleep 1\nprintf '\\033[2J\\033[H'\n"+body)
+	c, socket := daemon(t)
+	opts.PupptyeerDaemon, opts.PupptyeerSocket = true, socket
+	opts.SessionID, opts.Resume, opts.ResumeSet = sessionA, "", false
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, reused, err := LaunchDaemon(ctx, c, opts); err != nil || reused {
+		t.Fatalf("launch: %v %v", reused, err)
+	}
+	t.Cleanup(func() { _ = DaemonSession(c, sessionA, "", socket).Kill() })
+	time.Sleep(2 * time.Second)
+	return home, opts, c
+}
+
+func alive(t *testing.T, c *client.Client) bool {
+	t.Helper()
+	time.Sleep(300 * time.Millisecond)
+	live, err := ListDaemon(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range live {
+		if s.Alive {
+			return true
+		}
+	}
+	return false
+}
+
+func TestLoginDialogInALiveSessionIsLeft(t *testing.T) {
+	home, opts, c := liveSession(t, dialog)
+	s := DaemonSession(c, sessionA, "", opts.PupptyeerSocket)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for name, use := range map[string]func() error{
+		"keys":   func() error { _, err := s.SendKeys("1\\r"); return err },
+		"prompt": func() error { _, err := s.Prompt(ctx, "hi"); return err },
+		"wait":   func() error { return s.WaitReady(ctx, 5*time.Second) },
+		"query":  func() error { _, err := ask(t, opts); return err },
+	} {
+		if err := use(); !isDialog(err) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+		if !alive(t, c) {
+			t.Fatalf("%s: the session was ended", name)
+		}
+	}
+	if typed(home) != "" {
+		t.Errorf("typed %q", typed(home))
+	}
+}
+
+func TestPermissionPromptQuotingTheDialog(t *testing.T) {
+	home, opts, c := liveSession(t, say("$rule", "  Bash command", "  echo 'This session belongs to another account'",
+		"  Do you want to proceed?", "  ❯ 1. Yes", "    2. No", "  Esc to cancel"))
+	if _, err := DaemonSession(c, sessionA, "", opts.PupptyeerSocket).SendKeys("1"); err != nil {
+		t.Fatal(err)
+	}
+	if !alive(t, c) || typed(home) != "1" {
+		t.Errorf("typed %q", typed(home))
+	}
+}
+
+// The dialog can come after claude was taken for ready. The call that started
+// the session ends it.
+func TestLoginDialogAfterReadyEndsAStartedSession(t *testing.T) {
+	home, opts := resumable(t)
+	opts.Binary = script(t, home, inputBox+"sleep 2\nprintf '\\033[2J\\033[H'\n"+dialog)
+	c, socket := daemon(t)
+	opts.PupptyeerDaemon, opts.PupptyeerSocket = true, socket
+	opts.MCPConfig, opts.MCPSettle = []string{"none"}, 4*time.Second
+	if _, err := ask(t, opts); !isDialog(err) {
+		t.Fatalf("error = %v", err)
+	}
+	if alive(t, c) || typed(home) != "" {
+		t.Errorf("alive, or typed %q", typed(home))
 	}
 }
 

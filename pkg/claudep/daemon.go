@@ -54,6 +54,7 @@ func LaunchDaemon(ctx context.Context, c *client.Client, opts Options) (sessionI
 		if werr := claudepty.WaitForReady(ctx, ref, 45*time.Second); werr != nil {
 			var dialog *claudepty.LoginDialogError
 			if errors.As(werr, &dialog) {
+				_ = ref.Kill()
 				return "", false, fmt.Errorf("claudep: session %s: %w", sessionID, werr)
 			}
 			scr, _ := ref.CaptureScreen(0, 500*time.Millisecond)

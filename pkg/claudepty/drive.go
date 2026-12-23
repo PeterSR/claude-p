@@ -30,8 +30,9 @@ var trustRedrawWait = 2 * time.Second
 // input prompt to appear, using rendered-screen settle (server/lib-side) rather
 // than raw-byte polling. Returns nil once the main input row is visible.
 //
-// When claude asks whether to continue a session of another account, it is
-// killed and the error is a *LoginDialogError.
+// When claude asks whether to continue a session of another account, nothing is
+// typed and the error is a *LoginDialogError. The session is left as it is: a
+// caller that started it ends it.
 func WaitForReady(ctx context.Context, s PTYSession, budget time.Duration) error {
 	deadline := time.Now().Add(budget)
 	styleHandled := false
@@ -69,7 +70,7 @@ func WaitForReady(ctx context.Context, s PTYSession, budget time.Duration) error
 		// the input row. Two looks in a row, as a screen can be half drawn.
 		if HasLoginDialog(screen) {
 			if dialogLooks++; dialogLooks == 2 {
-				return leaveLoginDialog(s)
+				return &LoginDialogError{}
 			}
 			continue
 		}
@@ -143,8 +144,8 @@ func WaitForReady(ctx context.Context, s PTYSession, budget time.Duration) error
 // heuristics have historically been twitchy about huge single writes).
 //
 // Nothing is typed, and Enter is not pressed, where claude asks whether to
-// continue a session of another account: it is killed and the error is a
-// *LoginDialogError.
+// continue a session of another account: the error is a *LoginDialogError, and
+// the session is left as it is.
 func SendPrompt(s PTYSession, prompt string) error {
 	if err := checkLoginDialog(s); err != nil {
 		return err
