@@ -3,7 +3,6 @@ package claudepty
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -80,35 +79,78 @@ func (t *Transcripts) Wait(sessionID string, budget time.Duration) string {
 	return ""
 }
 
-func newestIn(projectsDirs []string, sessionID string) string {
-	suffix := sessionID + ".jsonl"
-	var best string
-	var bestT time.Time
+// filesIn are the transcripts of the session in the project folders of the
+// given projects directories, each once.
+func filesIn(projectsDirs []string, sessionID string) map[string]os.FileInfo {
+	found := map[string]os.FileInfo{}
 	for _, dir := range projectsDirs {
-		// Walk does not follow a root that is a link, as a shared projects
-		// folder is.
+		// the real path, so that two ways to one file give one
 		root, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			continue
 		}
-		_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return nil
+		folders, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, folder := range folders {
+			path := filepath.Join(root, folder.Name(), sessionID+".jsonl")
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				found[path] = info
 			}
-			if info.IsDir() {
-				return nil
-			}
-			if !strings.HasSuffix(info.Name(), suffix) {
-				return nil
-			}
-			if info.ModTime().After(bestT) {
-				best = path
-				bestT = info.ModTime()
-			}
-			return nil
-		})
+		}
+	}
+	return found
+}
+
+func newestIn(projectsDirs []string, sessionID string) string {
+	var best string
+	var bestT time.Time
+	for path, info := range filesIn(projectsDirs, sessionID) {
+		if info.ModTime().After(bestT) {
+			best = path
+			bestT = info.ModTime()
+		}
 	}
 	return best
+}
+
+// Ends are the sizes of the session's transcripts now. Take them before a prompt
+// is sent, for Turn.
+func (t *Transcripts) Ends(sessionID string) map[string]int64 {
+	t.decide()
+	ends := map[string]int64{}
+	for path, info := range filesIn(t.own, sessionID) {
+		ends[path] = info.Size()
+	}
+	if p := t.Path(sessionID); p != "" {
+		if info, err := os.Stat(p); err == nil {
+			ends[p] = info.Size()
+		}
+	}
+	return ends
+}
+
+// Turn returns the transcript that a prompt sent after Ends is written to, and
+// where in it the turn begins. Where the session can be in more than one
+// directory, as after a switch of ~/.claude, it is the one that grows. The path
+// is "" when there is none within budget.
+func (t *Transcripts) Turn(sessionID string, ends map[string]int64, budget time.Duration) (path string, since int64) {
+	t.decide()
+	if len(t.own) < 2 {
+		p := t.Wait(sessionID, budget)
+		return p, ends[p]
+	}
+	deadline := time.Now().Add(budget)
+	for time.Now().Before(deadline) {
+		for p, info := range filesIn(t.own, sessionID) {
+			if info.Size() > ends[p] {
+				return p, ends[p]
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return "", 0
 }
 
 // JSONLPath returns the most-recently-modified persisted JSONL file claude
@@ -122,7 +164,8 @@ func JSONLPath(sessionID string) string {
 // JSONLOffset returns the current size in bytes of the session's persisted
 // transcript, or 0 if it does not exist yet. Capture it BEFORE sending a new
 // prompt so a tail can skip everything already written (prior turns of a
-// continued conversation) and only see the new turn.
+// continued conversation) and only see the new turn. Like JSONLPath it looks in
+// the other accounts when this one has no transcript of the session.
 func JSONLOffset(sessionID string) int64 {
 	return AnyTranscripts().Offset(sessionID)
 }

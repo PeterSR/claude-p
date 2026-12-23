@@ -28,10 +28,6 @@ type Session struct {
 	daemon    bool
 	socket    string
 	reused    bool
-
-	// jsonlPath is cached once claude's transcript file exists so each turn
-	// doesn't re-walk the projects directory looking for it.
-	jsonlPath string
 }
 
 // Open launches (or, in daemon mode, continues) an interactive claude session
@@ -59,7 +55,6 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		daemon:    opts.PupptyeerDaemon,
 		socket:    opts.PupptyeerSocket,
 		reused:    reused,
-		jsonlPath: claudepty.TranscriptsOf(sess).Path(sessionID),
 	}, nil
 }
 
@@ -100,19 +95,15 @@ func (s *Session) Prompt(ctx context.Context, prompt string) (string, error) {
 	// only sees this turn (a continued conversation already has prior turns on
 	// disk just before this offset).
 	transcripts := claudepty.TranscriptsOf(s.sess)
-	startOffset := transcripts.Offset(s.sessionID)
+	ends := transcripts.Ends(s.sessionID)
 
 	if err := claudepty.SendPrompt(s.sess, prompt); err != nil {
 		return "", fmt.Errorf("claudep: send prompt: %w", err)
 	}
 
-	jsonlPath := s.jsonlPath
+	jsonlPath, startOffset := transcripts.Turn(s.sessionID, ends, 10*time.Second)
 	if jsonlPath == "" {
-		jsonlPath = transcripts.Wait(s.sessionID, 10*time.Second)
-		if jsonlPath == "" {
-			return "", fmt.Errorf("claudep: persisted JSONL never appeared for session %s - is claude actually running?", s.sessionID)
-		}
-		s.jsonlPath = jsonlPath
+		return "", fmt.Errorf("claudep: persisted JSONL never appeared for session %s - is claude actually running?", s.sessionID)
 	}
 
 	text, done, err := awaitTurnAt(ctx, jsonlPath, startOffset)
@@ -233,21 +224,17 @@ func (s *Session) StartTurn(prompt string) (sinceOffset int64, transcriptPath st
 		return 0, "", claudepty.ErrProcessExited
 	}
 	transcripts := claudepty.TranscriptsOf(s.sess)
-	sinceOffset = transcripts.Offset(s.sessionID)
+	before := transcripts.Offset(s.sessionID)
+	ends := transcripts.Ends(s.sessionID)
 	if err := claudepty.SendPrompt(s.sess, prompt); err != nil {
 		return 0, "", fmt.Errorf("claudep: send prompt: %w", err)
 	}
-	path := s.jsonlPath
+	// The transcript of a brand-new session may take a moment to appear.
+	path, since := transcripts.Turn(s.sessionID, ends, 5*time.Second)
 	if path == "" {
-		// First turn of a brand-new session: the transcript may take a moment to
-		// appear. A continued session already has a cached path, so this waits
-		// only on the very first turn.
-		path = transcripts.Wait(s.sessionID, 5*time.Second)
-		if path != "" {
-			s.jsonlPath = path
-		}
+		return before, "", nil
 	}
-	return sinceOffset, path, nil
+	return since, path, nil
 }
 
 // AwaitTurn blocks up to ctx for the turn started at sinceOffset in sessionID's
@@ -256,7 +243,8 @@ func (s *Session) StartTurn(prompt string) (sinceOffset int64, transcriptPath st
 // written yet (a just-started turn whose first event is slow to land): that is
 // "not done", not an error. It needs only the session id (no live session)
 // because it reads claude's persisted transcript off disk, so it works for
-// either backend - it is the primitive behind the `claude-p await-turn` helper
+// either backend, and it looks in the other accounts when the one of this
+// environment has no transcript of the session - it is the primitive behind the `claude-p await-turn` helper
 // that a monitor can arm to be notified the moment a turn completes.
 func AwaitTurn(ctx context.Context, sessionID string, sinceOffset int64) (text string, done bool, err error) {
 	return awaitTurnIn(ctx, claudepty.AnyTranscripts(), sessionID, sinceOffset)

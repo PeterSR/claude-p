@@ -21,7 +21,7 @@ env > "$HOME/env"
 dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 id=
 while [ $# -gt 0 ]; do
-	case "$1" in --session-id|--resume) id="$2";; esac
+	case "$1" in --session-id) id="$2" own=1;; --resume) [ "$own" ] || id="$2";; esac
 	shift
 done
 mkdir -p "$dir/sessions"

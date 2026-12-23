@@ -14,7 +14,7 @@ var (
 	mcpBackend        string
 	mcpSocket         string
 	mcpBinary         string
-	mcpAccount        string
+	mcpAccounts       []string
 	mcpPermissionMode string
 	mcpLaunchTimeout  int
 	mcpPromptTimeout  int
@@ -62,11 +62,18 @@ this server's lifetime. Individual launch_claude calls can override the backend.
 			return fmt.Errorf("unknown --backend %q (want daemon or inproc)", mcpBackend)
 		}
 
+		var account string
+		var others []string
+		if len(mcpAccounts) > 0 {
+			account, others = mcpAccounts[0], mcpAccounts[1:]
+		}
+
 		srv := drivemcp.New(drivemcp.Config{
 			ServerName:            "claude-p-drive",
 			ServerVersion:         version,
 			Binary:                mcpBinary,
-			Account:               mcpAccount,
+			Account:               account,
+			Accounts:              others,
 			DefaultDaemon:         daemon,
 			PupptyeerSocket:       mcpSocket,
 			DefaultPermissionMode: mcpPermissionMode,
@@ -85,7 +92,7 @@ func init() {
 	f.StringVar(&mcpBackend, "backend", "daemon", "default backend for launched sessions: daemon (persistent; needs a running pupptyeer daemon) or inproc (no external dependency; sessions live for this server's lifetime)")
 	f.StringVar(&mcpSocket, "pupptyeer-socket", "", "pupptyeer daemon socket path (daemon backend only; default: $PUPPTYEER_SOCK or the standard per-user location)")
 	f.StringVar(&mcpBinary, "binary", "", "path to the claude executable launched sessions use (default: claude on PATH)")
-	f.StringVar(&mcpAccount, "account", "", "default Claude Code account for launched sessions (a name, a login or default); per-session overridable")
+	f.StringArrayVar(&mcpAccounts, "account", nil, "Claude Code account that launch_claude may use (a name, a login or default); repeatable, the first is the default")
 	f.StringVar(&mcpPermissionMode, "permission-mode", "", "default --permission-mode for launched sessions (default|acceptEdits|bypassPermissions|plan); per-session overridable")
 	f.IntVar(&mcpLaunchTimeout, "launch-timeout", 60, "seconds to wait for a launched session to reach its prompt")
 	f.IntVar(&mcpPromptTimeout, "prompt-timeout", 300, "default seconds to wait for a prompt turn to finish; per-call overridable")

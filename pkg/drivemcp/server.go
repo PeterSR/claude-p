@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -52,8 +53,13 @@ type Config struct {
 	Binary string
 
 	// Account is the Claude Code account of sessions that don't ask for one.
-	// Empty keeps the environment as it is.
+	// Empty keeps the environment as it is. A live daemon session stays on the
+	// account it is on.
 	Account string
+
+	// Accounts are the further accounts that launch_claude may ask for. It can
+	// name Account and these, and nothing else.
+	Accounts []string
 
 	// DefaultDaemon selects the backend for sessions that don't ask for one:
 	// true = pupptyeer daemon (persistent, stateless, needs a running daemon),
@@ -201,8 +207,7 @@ func (s *Server) launchTool() toolReg {
 		mcpgo.WithString("model", mcpgo.Description("Model for the session, e.g. opus / sonnet. Default: claude picks.")),
 		mcpgo.WithString("permission_mode", mcpgo.Description("default | acceptEdits | bypassPermissions | plan. Controls how the inner claude handles tool-permission prompts.")),
 		mcpgo.WithString("cwd", mcpgo.Description("Working directory for the session. Default: this server's working directory.")),
-		mcpgo.WithString("account", mcpgo.Description("Claude Code account to run on: a name, a login or default. Default: the server's. An unknown account is an error.")),
-		mcpgo.WithBoolean("allow_org_change", mcpgo.Description("Go on with a session although its conversation may reach another organization, whose admins can read it. Set it only when the user has agreed. Default: false.")),
+		mcpgo.WithString("account", mcpgo.Description("Claude Code account to run on, one of those the server was started with (claude-p mcp --account). Default: the server's.")),
 		mcpgo.WithString("backend", mcpgo.Description("daemon (persistent, stateless; needs a running pupptyeer daemon) or inproc (no external dependency; lives for this server's lifetime). Default: server's configured backend.")),
 		mcpgo.WithArray("allowed_tools", mcpgo.Description("Tool names to pre-approve for the inner claude (claude --allowedTools), e.g. [\"Bash\",\"Edit\"].")),
 		mcpgo.WithArray("add_dirs", mcpgo.Description("Extra directories to grant the inner claude access to (claude --add-dir).")),
@@ -221,8 +226,11 @@ func (s *Server) launchTool() toolReg {
 			SystemPrompt:       req.GetString("system_prompt", ""),
 			AppendSystemPrompt: req.GetString("append_system_prompt", ""),
 			PupptyeerSocket:    s.cfg.PupptyeerSocket,
-			Account:            req.GetString("account", s.cfg.Account),
-			AllowOrgChange:     req.GetBool("allow_org_change", false),
+			Account:            req.GetString("account", ""),
+			DefaultAccount:     s.cfg.Account,
+		}
+		if err := s.allowedAccount(opts.Account); err != nil {
+			return mcpgo.NewToolResultErrorf("launch_claude: %v", err), nil
 		}
 
 		daemon, err := s.wantDaemon(req.GetString("backend", ""))
@@ -260,6 +268,23 @@ func (s *Server) launchTool() toolReg {
 			"session_id": sess.ID(), "reused": sess.Reused(), "backend": "inproc", "cwd": sess.Cwd(),
 		}), nil
 	}}
+}
+
+// allowedAccount refuses an account that the server was not started with.
+func (s *Server) allowedAccount(ref string) error {
+	var allowed []string
+	for _, a := range append([]string{s.cfg.Account}, s.cfg.Accounts...) {
+		if a != "" {
+			allowed = append(allowed, a)
+		}
+	}
+	switch {
+	case ref == "" || slices.Contains(allowed, ref):
+		return nil
+	case len(allowed) == 0:
+		return fmt.Errorf("account %q: this server was started without accounts to choose from (claude-p mcp --account)", ref)
+	}
+	return fmt.Errorf("account %q is not one this server was started with (%s)", ref, strings.Join(allowed, ", "))
 }
 
 // wantDaemon resolves the backend choice for a launch.

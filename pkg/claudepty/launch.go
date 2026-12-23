@@ -59,16 +59,21 @@ type ClaudeLaunch struct {
 	// Account, if non-empty, is the account to run on: any reference that
 	// claude-code-multi-account accepts (a name, a login, default). Its
 	// environment is applied last, over Env. An account that is unknown or
-	// cannot be used is an error, and nothing is started.
+	// cannot be used is an error, and nothing is started. A live daemon session
+	// of another account is an error too.
+	//
+	// The variables that replace a login (ANTHROPIC_API_KEY and the like) are
+	// taken out of the default environment. In an Env of the caller's own they
+	// stay: what the caller put there is meant, and then decides who pays.
 	Account string
+
+	// DefaultAccount is used like Account for a claude that is started, when
+	// Account is empty. A live daemon session stays where it is.
+	DefaultAccount string
 
 	// ResumeIfExists goes on with SessionID (--resume) when the account
 	// already has a transcript of it, and else starts it as a new session.
 	ResumeIfExists bool
-
-	// AllowOrgChange lets a session go on where its conversation may reach
-	// another organization than before. Set it only when the user has agreed.
-	AllowOrgChange bool
 }
 
 // BuildClaudeArgs assembles the argv for the launch. Exported so callers can

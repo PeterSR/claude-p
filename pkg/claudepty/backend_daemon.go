@@ -16,6 +16,7 @@ import (
 // (same session id) continues the same conversation without paying the
 // TUI-startup cost again.
 type daemonSession struct {
+	promptMark
 	c       *client.Client
 	session string
 	tx      *Transcripts
@@ -67,8 +68,7 @@ func OpenDaemon(c *client.Client, l ClaudeLaunch, sessionID string) (sess PTYSes
 			_ = c.Close()
 			return nil, false, err
 		}
-		got, nerr := c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(l.Env), VTCols, VTRows,
-			client.WithSessionID(sessionID), client.WithGetOrCreate())
+		got, nerr := newSession(c, bin, l, sessionID)
 		if nerr != nil {
 			_ = c.Close()
 			return nil, false, nerr
@@ -176,6 +176,22 @@ func (d *daemonSession) Close() error {
 		_ = d.c.Close()
 	})
 	return nil
+}
+
+// newSession creates the daemon session. Without an account it takes the one
+// that another caller made meanwhile. With one, only a session made here is sure
+// to be on it, so that the daemon's refusal of a taken id is an error.
+func newSession(c *client.Client, bin string, l ClaudeLaunch, sessionID string) (string, error) {
+	opts := []client.SessionOption{client.WithSessionID(sessionID)}
+	chosen := l.Account != "" || l.DefaultAccount != ""
+	if !chosen {
+		opts = append(opts, client.WithGetOrCreate())
+	}
+	got, err := c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(l.Env), VTCols, VTRows, opts...)
+	if err != nil && chosen {
+		return "", fmt.Errorf("session %s was not started on the chosen account: %w", sessionID, err)
+	}
+	return got, err
 }
 
 // envSliceToMap converts an exec-style ["K=V"] env to the map the daemon's

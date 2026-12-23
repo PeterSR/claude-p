@@ -72,23 +72,14 @@ func TestResumeAfterTheLoginChangedOrganization(t *testing.T) {
 		home, bin := machine(t)
 		transcriptOf(t, filepath.Join(home, ".claude"), sessionA, orgWork)
 		write(t, filepath.Join(home, ".claude.json"), globalConfig(orgHome))
-		opts := Options{Binary: bin, Account: account, Resume: sessionA, ResumeSet: true}
 
-		_, err := ask(t, opts)
+		_, err := ask(t, Options{Binary: bin, Account: account, Resume: sessionA, ResumeSet: true})
 		if !errors.Is(err, claudepty.ErrOrganizationChange) || !strings.Contains(err.Error(), orgWork) ||
-			!strings.Contains(err.Error(), "org a") || !strings.Contains(err.Error(), "--allow-org-change") {
+			!strings.Contains(err.Error(), "org a") || !strings.Contains(err.Error(), "use the id of the copy") {
 			t.Fatalf("account %q: error = %v", account, err)
 		}
 		if started(home) != "" {
 			t.Fatal("claude was started")
-		}
-
-		opts.AllowOrgChange = true
-		if _, err := ask(t, opts); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(started(home), "--allow-account-switch") {
-			t.Errorf("args = %q", started(home))
 		}
 	}
 }

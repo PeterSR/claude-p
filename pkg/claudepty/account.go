@@ -10,13 +10,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	multiaccount "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
 
-// ErrOrganizationChange is in the chain of the error for a session that may only
-// go on when the user has agreed (ClaudeLaunch.AllowOrgChange).
+// ErrOrganizationChange is in the chain of the error for a session whose
+// conversation may reach another organization by going on. Only the user decides
+// that, in Claude Code.
 var ErrOrganizationChange = errors.New("the conversation may reach another organization")
 
 // inputsFor is what the library knows about a claude started with env in cwd.
@@ -172,12 +174,13 @@ func IsSessionID(s string) bool { return sessionIDPattern.MatchString(s) }
 // resumeTarget is the session id that l goes on with, or "".
 func resumeTarget(l ClaudeLaunch) string {
 	id := l.Resume
-	for i, a := range l.ExtraArgs {
+	args := claudeArgs(l.ExtraArgs)
+	for i, a := range args {
 		if id != "" {
 			break
 		}
-		if (a == "--resume" || a == "-r") && i+1 < len(l.ExtraArgs) {
-			id = l.ExtraArgs[i+1]
+		if (a == "--resume" || a == "-r") && i+1 < len(args) {
+			id = args[i+1]
 		} else if v, ok := strings.CutPrefix(a, "--resume="); ok {
 			id = v
 		}
@@ -188,6 +191,34 @@ func resumeTarget(l ClaudeLaunch) string {
 	return id
 }
 
+// loginOverrides replace the login of an account. They are what the library
+// takes out with ClearAuthOverrides.
+var loginOverrides = []string{
+	"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+	"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "ANTHROPIC_PROFILE",
+}
+
+// redirected is an error for an account whose settings send its sessions to
+// another directory, where nobody would look for them. The library says so when
+// it is asked for a session that the account does not have, as a new id is.
+func redirected(in multiaccount.Inputs, a multiaccount.DetectedAccount) error {
+	_, err := multiaccount.FindSession(in, NewSessionID(), multiaccount.FindSessionOptions{OnAccount: &a, NoLogins: true})
+	var e *multiaccount.Error
+	if errors.As(err, &e) && e.Code == multiaccount.CodeConfigDirRedirected {
+		return e
+	}
+	return nil
+}
+
+// claudeArgs are the arguments that claude reads as flags.
+func claudeArgs(args []string) []string {
+	if i := slices.Index(args, "--"); i >= 0 {
+		return args[:i]
+	}
+	return args
+}
+
 // prepare decides what is started for l: the whole environment, and for a
 // session that goes on, how. It returns where that claude writes. Nothing has
 // been started when it fails.
@@ -196,18 +227,29 @@ func prepare(l ClaudeLaunch) (ClaudeLaunch, *Transcripts, error) {
 	if env == nil {
 		env = SubscriptionEnv()
 	}
+	ref := l.Account
+	if ref == "" {
+		ref = l.DefaultAccount
+	}
 	var chosen *multiaccount.DetectedAccount
-	if l.Account != "" {
+	if ref != "" {
 		in, err := inputsFor(env, l.Cwd)
 		if err != nil {
-			return l, nil, fmt.Errorf("account %q: %w", l.Account, err)
+			return l, nil, fmt.Errorf("account %q: %w", ref, err)
 		}
-		a, err := selectAccount(in, l.Account)
+		a, err := selectAccount(in, ref)
 		if err != nil {
 			return l, nil, err
 		}
+		if err := redirected(in, a); err != nil {
+			return l, nil, fmt.Errorf("account %q: %w", ref, err)
+		}
 		// last, over what was stripped or set
-		env = multiaccount.ApplyEnv(in.Platform, env, a.LaunchEnv)
+		change := a.LaunchEnv
+		if l.Env == nil {
+			change.Unset = append(append([]string(nil), change.Unset...), loginOverrides...)
+		}
+		env = multiaccount.ApplyEnv(in.Platform, env, change)
 		chosen = &a
 	}
 	l.Env = env
@@ -222,24 +264,21 @@ func prepare(l ClaudeLaunch) (ClaudeLaunch, *Transcripts, error) {
 		id = l.SessionID
 	}
 	if id != "" {
-		extra, err := continuation(env, l.Cwd, chosen, id, l.AllowOrgChange)
-		if err != nil {
+		if err := continuation(env, l.Cwd, chosen, id); err != nil {
 			return l, nil, err
 		}
-		l.ExtraArgs = append(append([]string(nil), l.ExtraArgs...), extra...)
 	}
 	return l, t, nil
 }
 
-// continuation checks that the account may go on with session id, and returns
-// the arguments that this takes beyond --resume <id>. Without a chosen account,
-// what the library cannot tell is left to claude, as before.
-func continuation(env []string, cwd string, chosen *multiaccount.DetectedAccount, id string, allow bool) ([]string, error) {
-	unsure := func(err error) ([]string, error) {
+// continuation checks that the account may go on with session id. Without a
+// chosen account, what the library cannot tell is left to claude, as before.
+func continuation(env []string, cwd string, chosen *multiaccount.DetectedAccount, id string) error {
+	unsure := func(err error) error {
 		if chosen == nil {
-			return nil, nil
+			return nil
 		}
-		return nil, fmt.Errorf("session %s: %w", id, err)
+		return fmt.Errorf("session %s: %w", id, err)
 	}
 	in, err := inputsFor(env, cwd)
 	if err != nil {
@@ -262,32 +301,35 @@ func continuation(env []string, cwd string, chosen *multiaccount.DetectedAccount
 	if len(here) == 0 {
 		all, err := multiaccount.LocateSessionWith(in, id, multiaccount.LocateOptions{NoScan: true})
 		if err != nil || len(all) == 0 {
-			return nil, nil // not found anywhere: claude says so
+			return nil // not found anywhere: claude says so
 		}
-		return nil, fmt.Errorf("session %s is not in account %s but in %s: choose that account, a session is not moved",
+		return fmt.Errorf("session %s is not in account %s but in %s: choose that account, a session is not moved",
 			id, account.Label, strings.Join(accountNames(all), ", "))
 	}
-	orgs, err := multiaccount.OrganizationsFor(in, here[0], account)
-	if err != nil {
-		return unsure(err)
-	}
-	if orgs.Ask && !allow {
-		var from []string
-		for _, o := range orgs.From {
-			from = append(from, o.String())
+	// Claude can take any copy that the account has, so each has to allow it.
+	for _, location := range here {
+		orgs, err := multiaccount.OrganizationsFor(in, location, account)
+		if err != nil {
+			return unsure(err)
 		}
-		to := "not known"
-		if orgs.To != nil {
-			to = orgs.To.String()
+		if orgs.Ask {
+			var from []string
+			for _, o := range orgs.From {
+				from = append(from, o.String())
+			}
+			to := "not known"
+			if orgs.To != nil {
+				to = orgs.To.String()
+			}
+			return fmt.Errorf("session %s: %w, whose admins can then read it (it has been with: %s; account %s now: %s). %s",
+				id, ErrOrganizationChange, orNotKnown(from), account.Label, to, byHand)
 		}
-		return nil, fmt.Errorf("session %s: %w, whose admins can then read it (it has been with: %s; account %s now: %s); allow it with AllowOrgChange (--allow-org-change)",
-			id, ErrOrganizationChange, orNotKnown(from), account.Label, to)
 	}
-	if orgs.Resume != nil && len(orgs.Resume.Args) > 2 {
-		return orgs.Resume.Args[2:], nil // after --resume <id>
-	}
-	return nil, nil
+	return nil
 }
+
+// byHand is what the user does about a session that is not gone on with here.
+const byHand = "Resume it once by hand with Claude Code, choose to copy it, and use the id of the copy from then on"
 
 func orNotKnown(s []string) string {
 	if len(s) == 0 {
@@ -309,9 +351,7 @@ func accountNames(locations []multiaccount.SessionLocation) []string {
 }
 
 // runsOn checks that the live claude of session id runs on the account ref. It
-// stays on the account it was started on. The daemon does not say which that is,
-// so the record that claude keeps of a running session does, and before there is
-// one, the transcript.
+// stays on the account it was started on.
 func runsOn(id, ref, cwd string) error {
 	in, err := inputsFor(SubscriptionEnv(), cwd)
 	if err != nil {
@@ -321,13 +361,13 @@ func runsOn(id, ref, cwd string) error {
 	if err != nil {
 		return err
 	}
-	switch on := accountsOf(in, id); {
-	case len(on) == 1 && on[0].Key == chosen.Key:
-		return nil
-	case len(on) == 1:
-		return fmt.Errorf("session %s is running on account %s, not %s", id, on[0].Label, chosen.Label)
+	switch on, _ := liveOn(in, id); {
+	case on == nil:
+		return fmt.Errorf("session %s is running, and it cannot be told that it runs on account %s", id, chosen.Label)
+	case on.Key != chosen.Key:
+		return fmt.Errorf("session %s is running on account %s, not %s", id, on.Label, chosen.Label)
 	}
-	return fmt.Errorf("session %s is running, and it cannot be told that it runs on account %s", id, chosen.Label)
+	return nil
 }
 
 // runningTranscripts is where the live claude of session id writes.
@@ -339,50 +379,75 @@ func runningTranscripts(id, cwd string) *Transcripts {
 		if err != nil {
 			return ownDirs(env, cwd), others
 		}
-		on := accountsOf(in, id)
-		switch len(on) {
-		case 0:
+		on, could := liveOn(in, id)
+		if on == nil && len(could) == 0 {
 			return ownDirs(env, cwd), others
-		case 1:
-			// The environment it was started with, as far as it matters here.
-			return ownDirs(multiaccount.ApplyEnv(in.Platform, env, on[0].LaunchEnv), cwd), nil
+		}
+		if on != nil {
+			could = []multiaccount.DetectedAccount{*on}
 		}
 		var dirs []string
-		for _, a := range on {
+		for _, a := range could {
 			dirs = append(dirs, a.ProjectsDir)
+		}
+		// Plain claude follows ~/.claude, so where that leads now is looked at
+		// too, unless the process is known to be elsewhere.
+		plain := filepath.Join(in.Home, ".claude", "projects")
+		if on == nil || slices.Contains(on.LaunchEnv.Unset, multiaccount.EnvConfigDir) || sameDir(plain, on.ProjectsDir) {
+			dirs = append(dirs, plain)
 		}
 		return dirs, nil
 	}}
 }
 
-// accountsOf are the accounts that have a live record of session id, and when
-// none has, those that have its transcript.
-func accountsOf(in multiaccount.Inputs, id string) []multiaccount.DetectedAccount {
+func sameDir(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
+// liveOn says which account the live claude of session id runs on, nil when that
+// cannot be told, and the accounts that it was recorded in. The daemon does not
+// say, so the record that claude keeps of a running session does, with what the
+// library tells of that process. Before there is a record, the transcript does.
+func liveOn(in multiaccount.Inputs, id string) (on *multiaccount.DetectedAccount, recorded []multiaccount.DetectedAccount) {
 	found, err := multiaccount.Detect(in, multiaccount.DetectOptions{NoLogins: true})
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	var live, has []multiaccount.DetectedAccount
+	var pids []int
 	for _, a := range found.Accounts {
 		records, err := multiaccount.LiveSessionsFor(in, &a)
-		if err == nil {
-			for _, r := range records.Sessions {
-				if r.SessionID != nil && *r.SessionID == id && r.Status == multiaccount.SessionLive {
-					live = append(live, a)
-					break
-				}
+		if err != nil {
+			continue
+		}
+		for _, r := range records.Sessions {
+			if r.SessionID != nil && *r.SessionID == id && r.Status == multiaccount.SessionLive {
+				recorded, pids = append(recorded, a), append(pids, r.PID)
 			}
 		}
 	}
-	if len(live) > 0 {
-		return live
+	if len(pids) == 1 {
+		p, err := multiaccount.AccountOfProcess(in, pids[0], multiaccount.DetectOptions{NoLogins: true})
+		if err == nil {
+			on = p.Account
+		}
+		return on, recorded
 	}
-	for _, a := range found.Accounts {
-		if TranscriptsIn(a.ProjectsDir).Path(id) != "" {
-			has = append(has, a)
+	if len(pids) == 0 {
+		for _, a := range found.Accounts {
+			if TranscriptsIn(a.ProjectsDir).Path(id) != "" {
+				recorded = append(recorded, a)
+			}
+		}
+		if len(recorded) == 1 {
+			on = &recorded[0]
 		}
 	}
-	return has
+	return on, recorded
 }
 
 // TranscriptsOf is where the claude of sess writes.

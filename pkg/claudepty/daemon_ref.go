@@ -21,6 +21,7 @@ import (
 // the pupptyeer client correlates replies by request id - so one client can back
 // many DaemonRefs at once.
 type DaemonRef struct {
+	promptMark
 	c       *client.Client
 	session string
 
@@ -138,8 +139,7 @@ func EnsureDaemonSession(c *client.Client, l ClaudeLaunch, sessionID string) (re
 	// can verify the daemon honored our requested id - everything downstream
 	// (capture, the JSONL transcript, continuation) is keyed on claude's
 	// --session-id, so a mismatched pty id would break the very next call.
-	got, nerr := c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(l.Env), VTCols, VTRows,
-		client.WithSessionID(sessionID), client.WithGetOrCreate())
+	got, nerr := newSession(c, bin, l, sessionID)
 	if nerr != nil {
 		return false, nerr
 	}

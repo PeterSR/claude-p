@@ -11,6 +11,7 @@ import (
 // program-agnostic core. No external binary, no daemon — this is the default
 // one-shot path.
 type inprocSession struct {
+	promptMark
 	core *ptysession.Session
 	tx   *Transcripts
 }

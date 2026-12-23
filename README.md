@@ -187,14 +187,28 @@ claude-p --resume <session-id> "and then?"
 - A session stays in its account. `--resume` of a session that is only in
   another account is an error that names it.
 - When the conversation may reach another organization by going on, whose admins
-  could then read it, claude-p stops and names the organizations.
-  `--allow-org-change` allows it. Set it only when you mean it.
+  could then read it, claude-p stops before anything starts and names the
+  organizations. Claude Code itself can ask on screen whether to continue a
+  session of another account; claude-p types nothing there and stops too. In both
+  cases: resume it once by hand with Claude Code, choose to copy it, and use the
+  id of the copy from then on.
+- Only a session id is checked before the start. `--continue`, `--from-pr` and
+  `--resume` with a name or nothing go through as they are.
 - A daemon session runs on the account it was started on. Reattaching needs no
   `--account`, and another one is an error.
+- A session that is still alive is not asked about: the checks are made when
+  claude is started.
+- With `--account`, variables that replace the login (`ANTHROPIC_API_KEY`,
+  `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_PROFILE` and the like) are taken out. A
+  key or `apiKeyHelper` in that account's own settings is its login. An account
+  whose settings set `CLAUDE_CONFIG_DIR` elsewhere is an error.
 
-In Go the same are `Options.Account` and `Options.AllowOrgChange` (also on
-`claudepty.ClaudeLaunch`). `claude-p mcp --account` sets the default of
-`launch_claude`, which takes `account` and `allow_org_change`.
+In Go it is `Options.Account` (also on `claudepty.ClaudeLaunch`, where an `Env`
+of your own keeps what you put in it).
+
+`claude-p mcp --account work --account default` says which accounts
+`launch_claude` may ask for; the first is the default of the sessions that it
+starts. Without it the tool takes no account.
 
 ### MCP servers and the first prompt
 

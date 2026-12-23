@@ -29,11 +29,15 @@ var trustRedrawWait = 2 * time.Second
 // WaitForReady drives the "trust this folder" modal and waits for claude's
 // input prompt to appear, using rendered-screen settle (server/lib-side) rather
 // than raw-byte polling. Returns nil once the main input row is visible.
+//
+// When claude asks whether to continue a session of another account, it is
+// killed and the error is a *LoginDialogError.
 func WaitForReady(ctx context.Context, s PTYSession, budget time.Duration) error {
 	deadline := time.Now().Add(budget)
 	styleHandled := false
 	trustHandled := false
 	trustMoves := 0
+	dialogLooks := 0
 	// movedAt is when the last Down was pressed. A capture can come back
 	// before claude has handled it (the settle window counts from the last
 	// output, so a quiet modal is captured at once), and the two-row menu
@@ -60,6 +64,16 @@ func WaitForReady(ctx context.Context, s PTYSession, budget time.Duration) error
 		}
 		screen := scr.Text()
 		lower := strings.ToLower(screen)
+
+		// Before anything is typed, and before its choice can be taken for
+		// the input row. Two looks in a row, as a screen can be half drawn.
+		if HasLoginDialog(screen) {
+			if dialogLooks++; dialogLooks == 2 {
+				return leaveLoginDialog(s)
+			}
+			continue
+		}
+		dialogLooks = 0
 
 		// The first-run text-style picker shows before the trust modal. Its
 		// highlighted theme row is a "❯" selection that ReadyForInput can't
@@ -126,12 +140,28 @@ func WaitForReady(ctx context.Context, s PTYSession, budget time.Duration) error
 // SendPrompt types the prompt + Enter into the pty. The text and the Enter are
 // split so claude has a moment to ingest before submit (its paste-detection
 // heuristics have historically been twitchy about huge single writes).
+//
+// Nothing is typed, and Enter is not pressed, where claude asks whether to
+// continue a session of another account: it is killed and the error is a
+// *LoginDialogError.
 func SendPrompt(s PTYSession, prompt string) error {
+	if err := checkLoginDialog(s); err != nil {
+		return err
+	}
 	if err := s.WriteInput([]byte(prompt)); err != nil {
 		return err
 	}
 	time.Sleep(150 * time.Millisecond)
-	return s.WriteInput([]byte("\r"))
+	if err := checkLoginDialog(s); err != nil {
+		return err
+	}
+	if err := s.WriteInput([]byte("\r")); err != nil {
+		return err
+	}
+	if m, ok := s.(marked); ok {
+		m.promptSubmitted()
+	}
+	return nil
 }
 
 // Shutdown asks claude to tear down cleanly via two Ctrl-C's, answering the
@@ -186,7 +216,11 @@ func waitExit(s PTYSession, budget time.Duration) bool {
 
 // SendKeys writes text into the pty, interpreting Go-style escape sequences
 // (\r, \n, \t, \xNN, \uNNNN). Returns the number of bytes written.
+// The dialog of SendPrompt takes no keys from here either.
 func SendKeys(s PTYSession, text string) (int, error) {
+	if err := checkLoginDialog(s); err != nil {
+		return 0, err
+	}
 	b := []byte(UnescapeKeys(text))
 	if err := s.WriteInput(b); err != nil {
 		return 0, err

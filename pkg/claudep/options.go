@@ -66,9 +66,9 @@ type Options struct {
 	// started. Empty keeps the environment as it is.
 	Account string
 
-	// AllowOrgChange lets a session go on where its conversation may reach
-	// another organization than before. Set it only when the user has agreed.
-	AllowOrgChange bool
+	// DefaultAccount is used like Account for a claude that is started, when
+	// Account is empty. A live daemon session stays on its own.
+	DefaultAccount string
 
 	// Timeout caps the entire run. Default 5 minutes.
 	Timeout time.Duration

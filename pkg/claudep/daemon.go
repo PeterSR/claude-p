@@ -2,6 +2,7 @@ package claudep
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -51,6 +52,10 @@ func LaunchDaemon(ctx context.Context, c *client.Client, opts Options) (sessionI
 	if !reused {
 		ref := claudepty.NewDaemonRef(c, sessionID)
 		if werr := claudepty.WaitForReady(ctx, ref, 45*time.Second); werr != nil {
+			var dialog *claudepty.LoginDialogError
+			if errors.As(werr, &dialog) {
+				return "", false, fmt.Errorf("claudep: session %s: %w", sessionID, werr)
+			}
 			scr, _ := ref.CaptureScreen(0, 500*time.Millisecond)
 			screen := scr.Text()
 			if failure := claudepty.ClassifyInteractiveFailure(screen); failure != "" {

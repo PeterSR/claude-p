@@ -165,7 +165,11 @@ func TestLaunchUnknownAccount(t *testing.T) {
 		}
 		cfg.Binary = "/does/not/exist"
 		res := call(t, New(cfg), "launch_claude", args)
-		if !res.IsError || !strings.Contains(resultText(res), `account "nope"`) {
+		want := `account "nope"`
+		if cfg.Account == "" {
+			want = "started without accounts"
+		}
+		if !res.IsError || !strings.Contains(resultText(res), want) {
 			t.Errorf("result = %q", resultText(res))
 		}
 	}

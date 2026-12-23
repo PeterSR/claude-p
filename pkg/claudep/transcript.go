@@ -19,7 +19,8 @@ type TranscriptEntry struct {
 
 // ReadTranscript returns the conversation recorded for sessionID, reading
 // claude's own persisted JSONL off disk (so it works regardless of backend, and
-// for sessions this process never launched). lastN > 0 keeps only the most
+// for sessions this process never launched, also those of other accounts when
+// the one of this environment has none). lastN > 0 keeps only the most
 // recent N entries; includeTools attaches the tool names each assistant message
 // invoked (useful for seeing what an in-flight turn is doing). Messages with
 // neither visible text nor (when requested) tool activity - bare thinking blocks

@@ -2,6 +2,7 @@ package claudep
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -128,6 +129,11 @@ func prepareSession(ctx context.Context, opts Options, sessionID, cwd string) (c
 		// 45s, not 20s: first boot can be slow (loading MCP servers, plugins,
 		// large project context) before the prompt appears. Bounded by ctx.
 		if err := claudepty.WaitForReady(ctx, sess, 45*time.Second); err != nil {
+			var dialog *claudepty.LoginDialogError
+			if errors.As(err, &dialog) {
+				_ = sess.Close()
+				return nil, false, fmt.Errorf("claudep: session %s: %w", sessionID, err)
+			}
 			scr, _ := sess.CaptureScreen(0, 500*time.Millisecond)
 			screen := scr.Text()
 			// Surface what claude was actually showing so a "never reached the
@@ -164,7 +170,7 @@ func buildLaunch(opts Options, sessionID, cwd string) claudepty.ClaudeLaunch {
 	return claudepty.ClaudeLaunch{
 		Resume:             resume,
 		Account:            opts.Account,
-		AllowOrgChange:     opts.AllowOrgChange,
+		DefaultAccount:     opts.DefaultAccount,
 		Binary:             opts.Binary,
 		MCPConfig:          firstNonEmpty(opts.MCPConfig),
 		StrictMCPConfig:    opts.StrictMCPConfig,
@@ -237,7 +243,7 @@ func Query(ctx context.Context, opts Options) (*Result, error) {
 	// the tail only sees the new turn (a continued conversation already has all
 	// prior turns on disk).
 	transcripts := claudepty.TranscriptsOf(sess)
-	startOffset := transcripts.Offset(sessionID)
+	ends := transcripts.Ends(sessionID)
 
 	if err := claudepty.SendPrompt(sess, opts.Prompt); err != nil {
 		return nil, fmt.Errorf("claudep: send prompt: %w", err)
@@ -246,7 +252,7 @@ func Query(ctx context.Context, opts Options) (*Result, error) {
 	em := newEmitter(opts.Stdout, opts.OutputFormat, sessionID, cwd)
 	em.init()
 
-	jsonlPath := transcripts.Wait(sessionID, 10*time.Second)
+	jsonlPath, startOffset := transcripts.Turn(sessionID, ends, 10*time.Second)
 	if jsonlPath == "" {
 		return nil, fmt.Errorf("claudep: persisted JSONL never appeared for session %s — is claude actually running?", sessionID)
 	}
