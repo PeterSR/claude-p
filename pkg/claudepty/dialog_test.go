@@ -27,19 +27,19 @@ func TestHasLoginDialog(t *testing.T) {
 		lines []string
 		want  bool
 	}{
-		"first screen":                {first, true},
-		"permission prompt":           {permission, false},
-		"footer above the heading":    {[]string{"  enter to confirm", "  Copy this session to x?", "  ❯ Go Back"}, false},
-		"second screen":               {second, true},
-		"narrow":                      {narrow, true},
-		"wrapped in a word":           {split, true},
-		"quoted, empty box":           {append(quoted, box("❯ ")...), false},
-		"quoted, suggestion":          {append(quoted, box(`❯ Try "fix the bug"`)...), false},
-		"quoted, typed":               {append(quoted, box("❯ go on")...), false},
-		"quoted, bare row":            {append(quoted, "❯ "), false},
-		"dialog below a quoted box":   {append(box("❯ "), first...), true},
-		"no such text":                {box("❯ "), false},
-		"a user message is not a box": {append(quoted, "❯ and then?", "  enter to confirm"), true},
+		"first screen":               {first, true},
+		"permission prompt":          {permission, false},
+		"footer above the heading":   {[]string{"  enter to confirm", "  Copy this session to x?", "  ❯ Go Back"}, false},
+		"second screen":              {second, true},
+		"narrow":                     {narrow, true},
+		"wrapped in a word":          {split, true},
+		"quoted, empty box":          {append(quoted, box("❯ ")...), false},
+		"quoted, suggestion":         {append(quoted, box(`❯ Try "fix the bug"`)...), false},
+		"quoted, typed":              {append(quoted, box("❯ go on")...), false},
+		"quoted, bare row":           {append(quoted, "❯ "), false},
+		"dialog below a quoted box":  {append(box("❯ "), first...), true},
+		"no such text":               {box("❯ "), false},
+		"a message row is no option": {append(quoted, "❯ and then?", "  enter to confirm"), false},
 	} {
 		if got := HasLoginDialog(strings.Join(c.lines, "\n")); got != c.want {
 			t.Errorf("%s: got %v", name, got)

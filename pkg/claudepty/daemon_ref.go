@@ -114,38 +114,46 @@ func (d *DaemonRef) Close() error { return nil }
 // primitive behind a driver that addresses sessions purely by id. All calls use
 // the client's connection-default namespace.
 func EnsureDaemonSession(c *client.Client, l ClaudeLaunch, sessionID string) (reused bool, err error) {
+	reused, _, err = StartDaemonSession(c, l, sessionID)
+	return reused, err
+}
+
+// StartDaemonSession is EnsureDaemonSession, and says whether it is certain that
+// this call started the claude, and so may end it. It is not when another caller
+// made the session meanwhile.
+func StartDaemonSession(c *client.Client, l ClaudeLaunch, sessionID string) (reused, created bool, err error) {
 	bin := l.Binary
 	if bin == "" {
 		bin = "claude"
 	}
 	infos, err := c.ListSessions()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	for _, info := range infos {
 		if info.ID == sessionID && info.Alive {
 			if l.Account != "" {
 				if err := runsOn(sessionID, l.Account, info.Cwd); err != nil {
-					return false, err
+					return false, false, err
 				}
 			}
-			return true, nil
+			return true, false, nil
 		}
 	}
 	if l, _, err = prepare(l); err != nil {
-		return false, err
+		return false, false, err
 	}
 	// Drive new_session directly (not the client's EnsureSession helper) so we
 	// can verify the daemon honored our requested id - everything downstream
 	// (capture, the JSONL transcript, continuation) is keyed on claude's
 	// --session-id, so a mismatched pty id would break the very next call.
-	got, nerr := newSession(c, bin, l, sessionID)
+	got, created, nerr := newSession(c, bin, l, sessionID)
 	if nerr != nil {
-		return false, nerr
+		return false, false, nerr
 	}
 	if got != sessionID {
 		_ = c.Kill(got)
-		return false, fmt.Errorf("pupptyeer daemon did not honor the requested session id (created %q, wanted %q): needs pupptyeer >= 0.9.0; upgrade it or stop a stale older daemon holding the socket", got, sessionID)
+		return false, false, fmt.Errorf("pupptyeer daemon did not honor the requested session id (created %q, wanted %q): needs pupptyeer >= 0.9.0; upgrade it or stop a stale older daemon holding the socket", got, sessionID)
 	}
-	return false, nil
+	return false, created, nil
 }

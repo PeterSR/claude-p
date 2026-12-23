@@ -21,18 +21,25 @@ func (*LoginDialogError) Error() string {
 // white space and in lower case.
 var loginDialogTexts = []string{"thissessionbelongstoanotheraccount", "copythissessionto"}
 
-// HasLoginDialog reports whether the screen is claude asking whether to continue
-// a session of another account. The dialog is drawn below the conversation and
-// in place of the input box, and ends in "enter to confirm". A conversation or a
-// permission prompt can quote a heading, so both are asked for: that footer
-// below the last heading, and no input row below it.
+// loginDialogOptions are the answers of the two screens, without white space and
+// in lower case. An option that is wrapped or goes on is known by its start;
+// "Continue" only as a whole line.
+var loginDialogOptions = []string{"exitclaudecode", "changelogin", "copyto", "goback"}
+
+// HasLoginDialog reports whether the screen is claude asking which account a
+// session of another account is to go on with: one of the headings, below it one
+// of the dialog's own options highlighted and "enter to confirm", and no input
+// box. A conversation, a prompt or a permission prompt can quote all of the text,
+// but has none of those options highlighted.
 func HasLoginDialog(screen string) bool {
 	lines := strings.Split(screen, "\n")
 	// the screen without white space, however it is wrapped, and the line that
 	// each byte of it is on
 	var bare strings.Builder
 	var lineOf []int
+	starts := make([]int, len(lines))
 	for i, line := range lines {
+		starts[i] = bare.Len()
 		for _, r := range line {
 			if unicode.IsSpace(r) {
 				continue
@@ -49,15 +56,25 @@ func HasLoginDialog(screen string) bool {
 			end = max(end, at+len(t))
 		}
 	}
-	if end < 0 || !strings.Contains(text[end:], "entertoconfirm") {
+	if end < 0 || !strings.Contains(text[end:], "entertoconfirm") || inputRowBelow(lines, lineOf[end-1]) {
 		return false
 	}
 	for i := lineOf[end-1] + 1; i < len(lines); i++ {
-		if isInputRow(lines, i) {
-			return false
+		rest, ok := promptRowRemainder(lines[i])
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(rest, "Continue") {
+			return true
+		}
+		option := strings.TrimPrefix(text[starts[i]:], promptChar)
+		for _, o := range loginDialogOptions {
+			if strings.HasPrefix(option, o) {
+				return true
+			}
 		}
 	}
-	return true
+	return false
 }
 
 // isInputRow reports whether line i is claude's input box: a "❯" with nothing or
@@ -70,8 +87,10 @@ func isInputRow(lines []string, i int) bool {
 	return rest == "" || strings.HasPrefix(rest, "Try ") || i > 0 && strings.Contains(lines[i-1], "──────────")
 }
 
-// promptMark is that a prompt was submitted through this handle. The dialog is
-// only there before the first one, so it is not looked for after that.
+// promptMark is that a prompt was submitted through this handle. Until then the
+// dialog is looked for before keys too. After it, keys are free, so that they can
+// answer whatever claude asks; a prompt is always looked before, as claude can
+// ask for the account later as well.
 type promptMark struct{ submitted atomic.Bool }
 
 func (m *promptMark) promptSubmitted()   { m.submitted.Store(true) }
@@ -85,9 +104,6 @@ type marked interface {
 // checkLoginDialog looks at the screen of a claude before it is typed to. The
 // dialog has to be there in two looks in a row.
 func checkLoginDialog(s PTYSession) error {
-	if m, ok := s.(marked); ok && m.hasSubmitted() {
-		return nil
-	}
 	for range 2 {
 		screen, ok := SettleSnapshot(s, 100*time.Millisecond, 500*time.Millisecond)
 		if !ok || !HasLoginDialog(screen) {

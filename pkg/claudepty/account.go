@@ -191,12 +191,18 @@ func resumeTarget(l ClaudeLaunch) string {
 	return id
 }
 
-// loginOverrides replace the login of an account. They are what the library
-// takes out with ClearAuthOverrides.
-var loginOverrides = []string{
-	"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
-	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-	"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "ANTHROPIC_PROFILE",
+// loginOverrides are the variables that replace the login of an account: what
+// the library takes out on top when it is asked to clear them.
+func loginOverrides(in multiaccount.Inputs) ([]string, error) {
+	plain, err := multiaccount.Env(in, "default", multiaccount.EnvOptions{})
+	if err != nil {
+		return nil, err
+	}
+	cleared, err := multiaccount.Env(in, "default", multiaccount.EnvOptions{ClearAuthOverrides: true})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(cleared.Unset, func(name string) bool { return slices.Contains(plain.Unset, name) }), nil
 }
 
 // redirected is an error for an account whose settings send its sessions to
@@ -247,7 +253,11 @@ func prepare(l ClaudeLaunch) (ClaudeLaunch, *Transcripts, error) {
 		// last, over what was stripped or set
 		change := a.LaunchEnv
 		if l.Env == nil {
-			change.Unset = append(append([]string(nil), change.Unset...), loginOverrides...)
+			overrides, err := loginOverrides(in)
+			if err != nil {
+				return l, nil, fmt.Errorf("account %q: %w", ref, err)
+			}
+			change.Unset = append(slices.Clone(change.Unset), overrides...)
 		}
 		env = multiaccount.ApplyEnv(in.Platform, env, change)
 		chosen = &a
@@ -263,7 +273,7 @@ func prepare(l ClaudeLaunch) (ClaudeLaunch, *Transcripts, error) {
 		// also without a transcript here: it may be in another account
 		id = l.SessionID
 	}
-	if id != "" {
+	if safeID(id) {
 		if err := continuation(env, l.Cwd, chosen, id); err != nil {
 			return l, nil, err
 		}

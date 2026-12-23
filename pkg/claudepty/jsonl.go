@@ -1,8 +1,11 @@
 package claudepty
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -79,14 +82,39 @@ func (t *Transcripts) Wait(sessionID string, budget time.Duration) string {
 	return ""
 }
 
+// safeID reports whether an id can be the name of a file and nothing else. Every
+// id is looked for through filesIn, which asks this.
+func safeID(id string) bool {
+	return id != "" && !strings.ContainsAny(id, `/\`) && !strings.Contains(id, "..")
+}
+
 // filesIn are the transcripts of the session in the project folders of the
 // given projects directories, each once.
 func filesIn(projectsDirs []string, sessionID string) map[string]os.FileInfo {
 	found := map[string]os.FileInfo{}
+	if !safeID(sessionID) {
+		return found
+	}
+	name := sessionID + ".jsonl"
+	add := func(path string) {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			found[path] = info
+		}
+	}
 	for _, dir := range projectsDirs {
 		// the real path, so that two ways to one file give one
 		root, err := filepath.EvalSymlinks(dir)
 		if err != nil {
+			continue
+		}
+		// the transcript of a subagent is deeper down
+		if strings.HasPrefix(sessionID, "agent-") {
+			_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+				if err == nil && d.Name() == name {
+					add(path)
+				}
+				return nil
+			})
 			continue
 		}
 		folders, err := os.ReadDir(root)
@@ -94,10 +122,7 @@ func filesIn(projectsDirs []string, sessionID string) map[string]os.FileInfo {
 			continue
 		}
 		for _, folder := range folders {
-			path := filepath.Join(root, folder.Name(), sessionID+".jsonl")
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-				found[path] = info
-			}
+			add(filepath.Join(root, folder.Name(), name))
 		}
 	}
 	return found
@@ -134,10 +159,11 @@ func (t *Transcripts) Ends(sessionID string) map[string]int64 {
 // Turn returns the transcript that a prompt sent after Ends is written to, and
 // where in it the turn begins. Where the session can be in more than one
 // directory, as after a switch of ~/.claude, it is the one that grows. The path
-// is "" when there is none within budget.
+// is "" when none grew within budget and it could be one of several. With only
+// one transcript it is that one.
 func (t *Transcripts) Turn(sessionID string, ends map[string]int64, budget time.Duration) (path string, since int64) {
 	t.decide()
-	if len(t.own) < 2 {
+	if distinctDirs(t.own) < 2 {
 		p := t.Wait(sessionID, budget)
 		return p, ends[p]
 	}
@@ -150,7 +176,24 @@ func (t *Transcripts) Turn(sessionID string, ends map[string]int64, budget time.
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	// a turn can be slow to start
+	if files := filesIn(t.own, sessionID); len(files) == 1 {
+		for p := range files {
+			return p, ends[p]
+		}
+	}
 	return "", 0
+}
+
+// distinctDirs counts the directories that the paths lead to now.
+func distinctDirs(dirs []string) int {
+	var distinct []string
+	for _, dir := range dirs {
+		if !slices.ContainsFunc(distinct, func(d string) bool { return d == dir || sameDir(d, dir) }) {
+			distinct = append(distinct, dir)
+		}
+	}
+	return len(distinct)
 }
 
 // JSONLPath returns the most-recently-modified persisted JSONL file claude

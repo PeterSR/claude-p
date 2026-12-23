@@ -521,7 +521,8 @@ directory. claude-p answers the theme picker, and on the trust modal moves to
 preselects "No, exit"); if it cannot get there it stops with an error rather
 than confirm "No". In a folder inside a git repository 2.1.357 asks "Trust this
 repository?" instead, and claude-p answers that with yes too, which trusts the
-whole repository, not only the working directory. Still, give the container a `~/.claude.json` that has
+whole repository, not only the working directory. A form of the question that
+also names your home folder is never answered: claude-p stops with an error. Still, give the container a `~/.claude.json` that has
 finished onboarding, and if you like one that already trusts the directory
 claude runs in (`/home/claude` unless you pass `--cwd` or change the working
 directory):

@@ -14,6 +14,11 @@ var ErrProcessExited = errors.New("claude process exited")
 // to its accepting answer. Confirming it anyway would pick "No, exit".
 var ErrTrustNotAccepted = errors.New("could not select Yes on the folder trust prompt")
 
+// ErrHomeFolderTrust is returned when the trust question is also about the home
+// folder. It is not answered: trusting that is for the user to decide.
+var ErrHomeFolderTrust = errors.New("Claude Code asks to trust your home folder too, which is not answered for you: " +
+	"start claude there by hand and answer it, or run in another folder")
+
 // ErrTimeout is returned when an interactive wait exhausts its budget.
 var ErrTimeout = errors.New("interactive orchestrator timeout")
 
@@ -85,6 +90,10 @@ func WaitForReady(ctx context.Context, s PTYSession, budget time.Duration) error
 			}
 			styleHandled = true
 			continue
+		}
+
+		if _, menu := TrustSelection(screen); menu && !trustHandled && namesHomeFolder(screen) {
+			return ErrHomeFolderTrust
 		}
 
 		// The trust modal can appear a beat after boot, so keep watching for
@@ -218,10 +227,13 @@ func waitExit(s PTYSession, budget time.Duration) bool {
 
 // SendKeys writes text into the pty, interpreting Go-style escape sequences
 // (\r, \n, \t, \xNN, \uNNNN). Returns the number of bytes written.
-// The dialog of SendPrompt takes no keys from here either.
+// The dialog of SendPrompt takes no keys from here either, until a first prompt
+// has been submitted through s.
 func SendKeys(s PTYSession, text string) (int, error) {
-	if err := checkLoginDialog(s); err != nil {
-		return 0, err
+	if m, ok := s.(marked); !ok || !m.hasSubmitted() {
+		if err := checkLoginDialog(s); err != nil {
+			return 0, err
+		}
 	}
 	b := []byte(UnescapeKeys(text))
 	if err := s.WriteInput(b); err != nil {

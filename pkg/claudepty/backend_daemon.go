@@ -20,6 +20,7 @@ type daemonSession struct {
 	c       *client.Client
 	session string
 	tx      *Transcripts
+	created bool
 
 	exited atomic.Bool
 	code   atomic.Int32
@@ -50,6 +51,7 @@ func OpenDaemon(c *client.Client, l ClaudeLaunch, sessionID string) (sess PTYSes
 		return nil, false, err
 	}
 	var tx *Transcripts
+	created := false
 	for _, info := range infos {
 		if info.ID == sessionID && info.Alive {
 			reused = true
@@ -68,7 +70,8 @@ func OpenDaemon(c *client.Client, l ClaudeLaunch, sessionID string) (sess PTYSes
 			_ = c.Close()
 			return nil, false, err
 		}
-		got, nerr := newSession(c, bin, l, sessionID)
+		got, made, nerr := newSession(c, bin, l, sessionID)
+		created = made
 		if nerr != nil {
 			_ = c.Close()
 			return nil, false, nerr
@@ -92,7 +95,7 @@ func OpenDaemon(c *client.Client, l ClaudeLaunch, sessionID string) (sess PTYSes
 		_ = c.Close()
 		return nil, false, err
 	}
-	d := &daemonSession{c: c, session: sessionID, tx: tx, exitCh: make(chan int, 1)}
+	d := &daemonSession{c: c, session: sessionID, tx: tx, created: created, exitCh: make(chan int, 1)}
 	go d.drain()
 	return d, reused, nil
 }
@@ -178,20 +181,35 @@ func (d *daemonSession) Close() error {
 	return nil
 }
 
-// newSession creates the daemon session. Without an account it takes the one
-// that another caller made meanwhile. With one, only a session made here is sure
-// to be on it, so that the daemon's refusal of a taken id is an error.
-func newSession(c *client.Client, bin string, l ClaudeLaunch, sessionID string) (string, error) {
-	opts := []client.SessionOption{client.WithSessionID(sessionID)}
-	chosen := l.Account != "" || l.DefaultAccount != ""
-	if !chosen {
-		opts = append(opts, client.WithGetOrCreate())
+// newSession creates the daemon session. created is true only when it is certain
+// that this call made it. Without an account the session that another caller
+// made meanwhile is taken. With one, only a session made here is sure to be on
+// it, so that the daemon's refusal of a taken id is an error.
+func newSession(c *client.Client, bin string, l ClaudeLaunch, sessionID string) (got string, created bool, err error) {
+	start := func(opts ...client.SessionOption) (string, error) {
+		return c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(l.Env), VTCols, VTRows,
+			append(opts, client.WithSessionID(sessionID))...)
 	}
-	got, err := c.NewSession(bin, BuildClaudeArgs(l), l.Cwd, envSliceToMap(l.Env), VTCols, VTRows, opts...)
-	if err != nil && chosen {
-		return "", fmt.Errorf("session %s was not started on the chosen account: %w", sessionID, err)
+	if got, err = start(); err == nil {
+		return got, true, nil
 	}
-	return got, err
+	if l.Account != "" || l.DefaultAccount != "" {
+		return "", false, fmt.Errorf("session %s was not started on the chosen account: %w", sessionID, err)
+	}
+	got, err = start(client.WithGetOrCreate())
+	return got, false, err
+}
+
+// Created reports whether it is certain that the call which returned s started
+// its claude, and so may end it.
+func Created(s PTYSession) bool {
+	switch s := s.(type) {
+	case *inprocSession:
+		return true
+	case *daemonSession:
+		return s.created
+	}
+	return false
 }
 
 // envSliceToMap converts an exec-style ["K=V"] env to the map the daemon's

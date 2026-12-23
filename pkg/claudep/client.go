@@ -110,6 +110,12 @@ func resolveCwd(opts Options) string {
 	return opts.Cwd
 }
 
+// unanswerable is a question of claude's that only the user answers.
+func unanswerable(err error) bool {
+	var dialog *claudepty.LoginDialogError
+	return errors.As(err, &dialog) || errors.Is(err, claudepty.ErrHomeFolderTrust)
+}
+
 // prepareSession launches (or reattaches) the pty backend and waits until
 // claude is sitting at the input prompt. On success it returns a live session
 // the caller owns (Close it); on failure it closes the session itself. reused
@@ -129,10 +135,11 @@ func prepareSession(ctx context.Context, opts Options, sessionID, cwd string) (c
 		// 45s, not 20s: first boot can be slow (loading MCP servers, plugins,
 		// large project context) before the prompt appears. Bounded by ctx.
 		if err := claudepty.WaitForReady(ctx, sess, 45*time.Second); err != nil {
-			var dialog *claudepty.LoginDialogError
-			if errors.As(err, &dialog) {
-				// started here: not left alive in the daemon
-				_ = sess.Kill()
+			if unanswerable(err) {
+				// not left alive in the daemon, when it was started here
+				if claudepty.Created(sess) {
+					_ = sess.Kill()
+				}
 				_ = sess.Close()
 				return nil, false, fmt.Errorf("claudep: session %s: %w", sessionID, err)
 			}
@@ -233,7 +240,7 @@ func Query(ctx context.Context, opts Options) (*Result, error) {
 	runCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
 
-	sess, reused, err := prepareSession(runCtx, opts, sessionID, cwd)
+	sess, _, err := prepareSession(runCtx, opts, sessionID, cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -249,8 +256,7 @@ func Query(ctx context.Context, opts Options) (*Result, error) {
 
 	if err := claudepty.SendPrompt(sess, opts.Prompt); err != nil {
 		// A session that was alive before is left alive, at its dialog.
-		var dialog *claudepty.LoginDialogError
-		if !reused && errors.As(err, &dialog) {
+		if unanswerable(err) && claudepty.Created(sess) {
 			_ = sess.Kill()
 		}
 		return nil, fmt.Errorf("claudep: send prompt: %w", err)

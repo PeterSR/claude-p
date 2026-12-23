@@ -87,11 +87,32 @@ func TrustSelection(screen string) (yes, found bool) {
 				continue
 			}
 			if other, ok := trustAnswer(strings.TrimSpace(lines[j])); ok && other != answer {
+				// a menu that a conversation quotes has the input box below it
+				if inputRowBelow(lines, max(i, j)) {
+					continue
+				}
 				return answer, true
 			}
 		}
 	}
 	return false, false
+}
+
+// inputRowBelow reports whether claude's input box is below line i.
+func inputRowBelow(lines []string, i int) bool {
+	for i++; i < len(lines); i++ {
+		if isInputRow(lines, i) {
+			return true
+		}
+	}
+	return false
+}
+
+// namesHomeFolder reports whether the trust question on screen is also about the
+// home folder.
+func namesHomeFolder(screen string) bool {
+	bare := strings.ToLower(strings.Join(strings.Fields(screen), ""))
+	return strings.Contains(bare, "yourhomefolder") || strings.Contains(bare, "myhomefolder")
 }
 
 // trustAnswer reads one trust-menu option ("Yes, I trust this folder",
