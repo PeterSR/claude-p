@@ -518,7 +518,9 @@ and a "trust this folder" modal for the working
 directory. claude-p answers the theme picker, and on the trust modal moves to
 "Yes, I trust this folder" before confirming (in Claude Code 2.1.303 the modal
 preselects "No, exit"); if it cannot get there it stops with an error rather
-than confirm "No". Still, give the container a `~/.claude.json` that has
+than confirm "No". In a folder inside a git repository 2.1.357 asks "Trust this
+repository?" instead, and claude-p answers that with yes too, which trusts the
+whole repository, not only the working directory. Still, give the container a `~/.claude.json` that has
 finished onboarding, and if you like one that already trusts the directory
 claude runs in (`/home/claude` unless you pass `--cwd` or change the working
 directory):

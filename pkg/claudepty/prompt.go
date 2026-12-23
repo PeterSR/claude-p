@@ -95,7 +95,7 @@ func TrustSelection(screen string) (yes, found bool) {
 }
 
 // trustAnswer reads one trust-menu option ("Yes, I trust this folder",
-// "2. No, exit"): ok is whether it is a yes/no answer at all, yes which one.
+// "Yes, I trust this repository", "2. No, exit"): ok is whether it is a yes/no answer at all, yes which one.
 // The answer word must stand alone or be followed by a comma, so free text
 // such as "now ..." or "yesterday ..." is not an answer.
 func trustAnswer(option string) (yes, ok bool) {

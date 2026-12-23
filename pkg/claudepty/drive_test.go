@@ -2,6 +2,7 @@ package claudepty
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -284,5 +285,20 @@ func TestSendKeysUnescapes(t *testing.T) {
 	}
 	if n != len("/usage\r") {
 		t.Errorf("n = %d, want %d", n, len("/usage\r"))
+	}
+}
+
+// The form of the question in a folder inside a git repository (2.1.357).
+func TestWaitForReadyAnswersRepositoryTrust(t *testing.T) {
+	menu := func(no, yes string) *Screen {
+		return screenOf("Trust this repository?", "/home/x/repo", no+" No, exit", yes+" Yes, I trust this repository")
+	}
+	writes, err := waitAndWrites(t, menu(" ❯", "  "), menu("  ", " ❯"), screenOf("", "❯", `  Try "fix the bug"`))
+	if err != nil || len(writes) != 2 || writes[0] != "\x1b[B" || writes[1] != "\r" {
+		t.Errorf("writes = %q, %v", writes, err)
+	}
+	screen := strings.Join(menu(" ❯", "  ").Lines, "\n")
+	if got := ClassifyInteractiveFailure(screen); got != FailureWorkspaceTrustBlocked {
+		t.Errorf("classified as %q", got)
 	}
 }

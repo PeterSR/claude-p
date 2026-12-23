@@ -111,6 +111,8 @@ func TestTrustSelection(t *testing.T) {
 		{"no preselected", "Do you trust the files in this folder?\n   1. Yes, I trust this folder\n ❯ 2. No, exit", false, true},
 		{"unnumbered, no first (2.1.303)", "Quick safety check: Is this a project you created or one you trust?\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm", false, true},
 		{"unnumbered, moved to yes", "Quick safety check\n   No, exit\n ❯ Yes, I trust this folder", true, true},
+		{"repository, no first (2.1.357)", "Trust this repository?\n /home/x/repo\n ❯ No, exit\n   Yes, I trust this repository", false, true},
+		{"repository, moved to yes", "Trust this repository?\n /home/x/repo\n   No, exit\n ❯ Yes, I trust this repository", true, true},
 		{"no menu yet", "Do you trust the files in this folder?", false, false},
 		{"transcript user message starting with no", "❯ No, do you trust this folder?\n● Yes, it asks whether you trust this folder.\n\n❯ ", false, false},
 		{"transcript word that only starts with no", "❯ now fix the trust this folder bug\n  Yes, I trust this folder", false, false},

@@ -26,7 +26,7 @@ const readySettle = 400 * time.Millisecond
 // shorten it.
 var trustRedrawWait = 2 * time.Second
 
-// WaitForReady drives the "trust this folder" modal and waits for claude's
+// WaitForReady drives the "trust this folder" (or repository) modal and waits for claude's
 // input prompt to appear, using rendered-screen settle (server/lib-side) rather
 // than raw-byte polling. Returns nil once the main input row is visible.
 //
@@ -89,7 +89,8 @@ func WaitForReady(ctx context.Context, s PTYSession, budget time.Duration) error
 		// The trust modal can appear a beat after boot, so keep watching for
 		// it until the prompt shows — don't mark it "handled" just because an
 		// early screen didn't have it yet (that would skip a late modal).
-		if !trustHandled && (strings.Contains(lower, "trust this folder") || strings.Contains(lower, "do you trust")) {
+		if !trustHandled && (strings.Contains(lower, "trust this folder") || strings.Contains(lower, "do you trust") ||
+			strings.Contains(lower, "trust this repository")) {
 			// Which answer is preselected has changed between versions, so
 			// move to "Yes" first (Enter on "No, exit" quits claude) and only
 			// confirm once it is highlighted. Without the menu's shape on
