@@ -39,5 +39,15 @@ jobs:
       - name: Go build
         run: go build ./...
 
+      # the daemon tests need the daemon; their fake claude runs on Linux only
+      - name: Install pupptyeer
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          # its module has local replace lines, so it is built from a checkout
+          version=$(go list -m -f '{{.Version}}' github.com/PeterSR/pupptyeer)
+          git clone --quiet --depth 1 --branch "$version" https://github.com/PeterSR/pupptyeer "$RUNNER_TEMP/pupptyeer-src"
+          (cd "$RUNNER_TEMP/pupptyeer-src" && go build -o "$RUNNER_TEMP/pupptyeer" ./cmd/pupptyeer)
+          echo "PUPPTYEER_BIN=$RUNNER_TEMP/pupptyeer" >> "$GITHUB_ENV"
+
       - name: Go test
         run: go test ./...
